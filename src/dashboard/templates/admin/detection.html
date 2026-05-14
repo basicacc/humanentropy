@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Detection{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Live Detection</div>
+    <h2 class="mb-0" style="font-size:1.3rem;color:var(--white)">Detection Control</h2>
+  </div>
+  <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-secondary">Back</a>
+</div>
+
+<!-- Status card -->
+<div class="card mb-4">
+  <div class="card-header">Status</div>
+  <div class="card-body">
+    <div class="row g-3 align-items-center">
+      <div class="col-md-2">
+        <div class="metric-label">State</div>
+        <div id="det-state" style="margin-top:0.5rem;font-size:1.1rem;font-weight:700">
+          <span class="det-dot det-dot-{{ detection.status }}"></span>
+          <span style="color:{% if detection.status == 'running' %}var(--green){% elif detection.status == 'error' %}var(--red){% else %}var(--muted){% endif %}">
+            {{ detection.status }}
+          </span>
+        </div>
+      </div>
+      <div class="col-md-2">
+        <div class="metric-label">Source</div>
+        <div id="det-source" style="margin-top:0.5rem;font-family:monospace;color:var(--white)">
+          {{ detection.source_mode or '—' }}
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="metric-label">Input</div>
+        <div id="det-input" style="margin-top:0.5rem;font-family:monospace;color:var(--white)">
+          {% if detection.source_mode == 'live' %}
+            {{ detection.interface or '—' }}
+          {% elif detection.source_mode == 'netflow' %}
+            UDP/{{ detection.netflow_port or '2055' }}
+          {% elif detection.source_mode == 'kafka' %}
+            {{ detection.kafka_brokers or '—' }} [{{ detection.kafka_topic or '—' }}]
+          {% else %}
+            —
+          {% endif %}
+        </div>
+      </div>
+      <div class="col-md-2">
+        <div class="metric-label">Threshold</div>
+        <div style="margin-top:0.5rem;font-family:monospace;color:var(--white)">
+          {{ "%.3f"|format(detection.threshold) if detection.threshold is not none and detection.threshold is defined else '—' }}
+        </div>
+      </div>
+      <div class="col-md-2">
+        <div class="metric-label">Started At</div>
+        <div id="det-started" style="margin-top:0.5rem;font-family:monospace;font-size:0.82rem;color:var(--muted)">
+          {{ detection.started_at[:19] if detection.started_at else '—' }}
+        </div>
+      </div>
+      <div class="col-md-1 text-end">
+        {% if detection.status == 'running' %}
+        <form method="post" action="{{ url_for('admin.detection_stop') }}">
+          <button type="submit" class="btn btn-danger btn-sm">Stop</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <div class="row g-2 mt-1">
+      <div class="col-12">
+        <div class="metric-label" style="font-size:0.72rem">Monitored Subnets</div>
+        <div id="det-subnets" style="margin-top:0.2rem;font-family:monospace;font-size:0.82rem;color:var(--muted)">
+          {{ detection.monitored_subnets or 'all (no scope filter)' }}
+        </div>
+      </div>
+    </div>
+    {% if detection.error %}
+    <div class="alert alert-danger mt-3 mb-0">{{ detection.error }}</div>
+    {% endif %}
+    <div id="det-error-msg" style="display:none;margin-top:0.75rem"></div>
+  </div>
+</div>
+
+<!-- Start form (only when stopped/error) -->
+{% if detection.status != 'running' %}
+<div class="card mb-4">
+  <div class="card-header">Start Detection</div>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('admin.detection_start') }}" class="row g-3" id="detForm">
+
+      <!-- ── Source mode ──────────────────────────────────────────── -->
+      <div class="col-12">
+        <div class="metric-label mb-2">Input Source</div>
+        <div class="d-flex gap-3 flex-wrap">
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="source_mode" id="srcLive" value="live" checked>
+            <label class="form-check-label" for="srcLive">Live capture <span style="color:var(--muted);font-size:0.75rem">(scapy)</span></label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="source_mode" id="srcNetflow" value="netflow">
+            <label class="form-check-label" for="srcNetflow">NetFlow / IPFIX <span style="color:var(--muted);font-size:0.75rem">(UDP receiver)</span></label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="source_mode" id="srcKafka" value="kafka">
+            <label class="form-check-label" for="srcKafka">Kafka <span style="color:var(--muted);font-size:0.75rem">(consume topic)</span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Live capture fields ──────────────────────────────────── -->
+      <div id="liveCfg" class="col-12">
+        <div class="row g-3">
+          <div class="col-md-5">
+            <label class="form-label">Network Interface</label>
+            <select name="interface" class="form-select">
+              {% if interfaces %}
+                {% for iface in interfaces %}
+                <option value="{{ iface }}">{{ iface }}</option>
+                {% endfor %}
+              {% else %}
+              <option value="">No interfaces detected</option>
+              {% endif %}
+            </select>
+          </div>
+          <div class="col-md-5">
+            <label class="form-label">Sudo Password</label>
+            <input type="password" name="sudo_pass" class="form-control"
+                   placeholder="Required for raw packet capture" autocomplete="off">
+            <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">
+              Stored in memory only, never persisted.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── NetFlow fields ───────────────────────────────────────── -->
+      <div id="netflowCfg" class="col-12" style="display:none">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label">Listen Port <span style="color:var(--muted);font-size:0.75rem">(UDP)</span></label>
+            <input type="number" name="netflow_port" value="2055" min="1" max="65535" class="form-control">
+            <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">
+              Standard NetFlow/IPFIX port. Must match exporter config on switches/sensors.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Kafka fields ─────────────────────────────────────────── -->
+      <div id="kafkaCfg" class="col-12" style="display:none">
+        <div class="row g-3">
+          <div class="col-md-5">
+            <label class="form-label">Brokers</label>
+            <input type="text" name="kafka_brokers" value="localhost:9092" class="form-control"
+                   placeholder="host:port,host:port">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Topic</label>
+            <input type="text" name="kafka_topic" value="raw-flows" class="form-control"
+                   placeholder="raw-flows">
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Threshold + submit ───────────────────────────────────── -->
+      <div class="col-md-3">
+        <label class="form-label">
+          Threshold
+          {% if auto_threshold %}
+          <span style="font-size:0.72rem;color:var(--green);font-family:monospace" title="Optimal threshold from last training run">auto {{ auto_threshold }}</span>
+          {% endif %}
+        </label>
+        <input type="number" name="threshold" value="{{ auto_threshold or '' }}" placeholder="{{ auto_threshold or '0.5' }}" step="0.01" min="0" max="1" class="form-control">
+      </div>
+      <div class="col-md-2 d-flex align-items-end">
+        <button type="submit" class="btn btn-primary w-100">Start</button>
+      </div>
+
+      <!-- ── Traffic filters ──────────────────────────────────────── -->
+      <div class="col-12 mt-2">
+        <div class="card p-3">
+          <div class="metric-label mb-2">Traffic Filters</div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="filter_multicast" id="filterMulticast" value="1" checked>
+            <label class="form-check-label" for="filterMulticast">
+              Filter multicast, broadcast, and link-local traffic
+            </label>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" style="font-size:0.78rem">Filtered ports <span style="color:var(--muted)">(comma-separated, leave empty to disable)</span></label>
+            <input type="text" name="filtered_ports" class="form-control form-control-sm"
+                   value="53,1900,5353,5355,67,68,8009,8008,5228,3389,8125"
+                   placeholder="e.g. 1900,5353,8009">
+            <div style="font-size:0.68rem;color:var(--muted);margin-top:0.3rem">
+              Default: 1900 (SSDP), 5353 (mDNS), 5355 (LLMNR), 67/68 (DHCP), 8009/8008 (Chromecast), 5228 (Google Play)
+            </div>
+          </div>
+          <div class="mb-0">
+            <label class="form-label" style="font-size:0.78rem">Monitored subnets <span style="color:var(--muted)">(comma-separated CIDR, leave empty to score all traffic)</span></label>
+            <input type="text" name="monitored_subnets" class="form-control form-control-sm"
+                   placeholder="e.g. 172.20.0.0/24,172.21.0.0/24">
+            <div style="font-size:0.68rem;color:var(--muted);margin-top:0.3rem">
+              Only flows where at least one endpoint is in these ranges will be scored.
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Info -->
+<div class="card">
+  <div class="card-header">Notes</div>
+  <div class="card-body">
+    <p style="color:var(--muted);font-size:0.82rem;margin-bottom:0.5rem">
+      <strong>Live capture</strong> — starts <code>live_feature_stream.py</code> under sudo on the selected interface. Needs scapy + raw socket privileges. Docker bridge interfaces auto-enable lab mode.
+    </p>
+    <p style="color:var(--muted);font-size:0.82rem;margin-bottom:0.5rem">
+      <strong>NetFlow / IPFIX</strong> — listens on a UDP port for flow exports from switches, routers, or the lab sensor. No sudo required. Point your exporter (e.g. <code>company_lab.sh</code> sensor) at this host:port.
+    </p>
+    <p style="color:var(--muted);font-size:0.82rem;margin-bottom:0">
+      <strong>Kafka</strong> — consumes a Kafka topic of pre-parsed flow records (e.g. from GoFlow2 or a Graylog pipeline rule). Brokers and topic must match your cluster config.
+      Threshold 0.9 gives low false positive rate; lower values increase recall at the cost of noise.
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  // Source mode toggle
+  const radios = document.querySelectorAll('input[name="source_mode"]');
+  function updateSourceUI() {
+    const mode = document.querySelector('input[name="source_mode"]:checked')?.value || 'live';
+    document.getElementById('liveCfg').style.display    = mode === 'live'    ? '' : 'none';
+    document.getElementById('netflowCfg').style.display = mode === 'netflow' ? '' : 'none';
+    document.getElementById('kafkaCfg').style.display   = mode === 'kafka'   ? '' : 'none';
+  }
+  radios.forEach(r => r.addEventListener('change', updateSourceUI));
+  updateSourceUI();
+
+  // Poll detection status every 3s
+  function pollDetection() {
+    fetch('/api/detection/status')
+      .then(r => r.json())
+      .then(d => {
+        const stateEl   = document.getElementById('det-state');
+        const sourceEl  = document.getElementById('det-source');
+        const inputEl   = document.getElementById('det-input');
+        const startedEl = document.getElementById('det-started');
+        const subnetsEl = document.getElementById('det-subnets');
+        const errEl     = document.getElementById('det-error-msg');
+
+        if (stateEl) {
+          let color = 'var(--muted)', dotClass = 'det-dot-stopped';
+          if (d.status === 'running') { color = 'var(--green)'; dotClass = 'det-dot-running'; }
+          else if (d.status === 'error') { color = 'var(--red)'; dotClass = 'det-dot-error'; }
+          stateEl.innerHTML = `<span class="det-dot ${dotClass}"></span><span style="color:${color}">${d.status}</span>`;
+        }
+        if (sourceEl) sourceEl.textContent = d.source_mode || '—';
+        if (inputEl) {
+          if (d.source_mode === 'live')    inputEl.textContent = d.interface || '—';
+          else if (d.source_mode === 'netflow') inputEl.textContent = `UDP/${d.netflow_port || 2055}`;
+          else if (d.source_mode === 'kafka')   inputEl.textContent = `${d.kafka_brokers || '—'} [${d.kafka_topic || '—'}]`;
+          else inputEl.textContent = '—';
+        }
+        if (startedEl)  startedEl.textContent  = d.started_at ? d.started_at.slice(0, 19) : '—';
+        if (subnetsEl)  subnetsEl.textContent  = d.monitored_subnets || 'all (no scope filter)';
+        if (errEl) {
+          if (d.error) {
+            errEl.innerHTML = `<div class="alert alert-danger mb-0">${d.error}</div>`;
+            errEl.style.display = '';
+          } else {
+            errEl.style.display = 'none';
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  setInterval(pollDetection, 3000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Login{% endblock %}
+
+{% block content %}
+<div style="min-height:70vh;display:flex;align-items:center;justify-content:center">
+  <div style="width:100%;max-width:360px">
+    <div class="card" style="padding:1.75rem">
+      <div style="font-size:0.68rem;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:0.5rem">HumanEntropy</div>
+      <h1 style="font-size:1.35rem;font-weight:700;color:var(--text);margin:0 0 0.35rem">Detection Console</h1>
+      <p style="color:var(--muted);font-size:0.78rem;margin:0 0 1.5rem">
+        Sign in to review live alerts, inspect targets, curate labels, and retrain the model.
+      </p>
+      <form method="post" action="{{ url_for('auth.login_post') }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <div style="margin-bottom:0.85rem">
+          <label for="username" style="display:block;font-size:0.72rem;color:var(--muted);margin-bottom:0.3rem">Username</label>
+          <input type="text" id="username" name="username"
+                 style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--border);
+                        border-radius:2px;padding:0.45rem 0.6rem;color:var(--text);font-size:0.85rem"
+                 autocomplete="username" autofocus required>
+        </div>
+        <div style="margin-bottom:1.25rem">
+          <label for="password" style="display:block;font-size:0.72rem;color:var(--muted);margin-bottom:0.3rem">Password</label>
+          <input type="password" id="password" name="password"
+                 style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--border);
+                        border-radius:2px;padding:0.45rem 0.6rem;color:var(--text);font-size:0.85rem"
+                 autocomplete="current-password" required>
+        </div>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% for category, message in messages %}
+          <div style="font-size:0.78rem;color:var(--red);margin-bottom:0.75rem">{{ message }}</div>
+          {% endfor %}
+        {% endwith %}
+        <button type="submit" class="btn" style="width:100%;justify-content:center">Enter Console</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

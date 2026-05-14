@@ -1,0 +1,56 @@
+# python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# data — too large for git, regenerate with scripts/
+data/
+*.pcap
+*.pcapng
+*.zip
+
+# runtime databases
+*.db
+*.db-shm
+*.db-wal
+
+# models — retrain with scripts/build_train_dataset.sh + src/training/train.py
+models/*.pt
+models/*.pkl
+models/*.json
+models/baselines/
+
+# node_modules (d3 for dashboard charts)
+node_modules/
+
+# results are generated, not source
+results/
+
+# editor / tool junk
+.codex
+.codex/
+.claude/
+.python-version
+*.swp
+*.swo
+*~
+.DS_Store
+
+# compiled C collector binary
+src/capture/collector
+src/capture/*.o
+
+# enterprise / company lab (WIP, not core)
+docker-compose.company.yml
+docker-compose.enterprise.yml
+docker/company/
+docker/enterprise/
+scripts/company_lab.sh
+scripts/enterprise_lab.sh
+scripts/build_enterprise_train.py
+scripts/netflow_to_train_csv.py
+scripts/extract_enterprise_flows.py
+data/enterprise/

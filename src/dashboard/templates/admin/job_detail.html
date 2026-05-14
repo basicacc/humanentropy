@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Job #{{ job.id }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Job Detail</div>
+    <h2 class="mb-1" style="font-size:1.3rem;color:var(--white)">Job #{{ job.id }}</h2>
+    <div class="d-flex gap-2 mt-1">
+      <span class="flow-chip">{{ job.type }}</span>
+      <span class="flow-chip status-{{ job.status }}">{{ job.status }}</span>
+    </div>
+  </div>
+  <a href="{{ url_for('admin.jobs') }}" class="btn btn-outline-secondary">Back</a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card metric-card">
+      <div class="metric-label">Created</div>
+      <div style="font-family:monospace;font-size:0.82rem;margin-top:0.75rem">{{ job.created_at[:19] }}</div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card metric-card">
+      <div class="metric-label">Finished</div>
+      <div style="font-family:monospace;font-size:0.82rem;margin-top:0.75rem">
+        {{ job.finished_at[:19] if job.finished_at else 'in progress' }}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card metric-card">
+      <div class="metric-label">Poll State</div>
+      <div id="poll-status" style="font-family:monospace;font-size:0.82rem;margin-top:0.75rem;color:var(--muted)">
+        {{ 'finished' if job.status in ('done', 'error') else 'live' }}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if params %}
+<div class="card mb-4">
+  <div class="card-header">Parameters</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm mb-0">
+        <tbody>
+          {% for k, v in params.items() %}
+          <tr>
+            <td style="color:var(--muted);width:35%">{{ k }}</td>
+            <td style="font-family:monospace;font-size:0.82rem">{{ v }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    Live Output
+    <span id="status-badge" class="flow-chip status-{{ job.status }}">{{ job.status }}</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="log-box" id="log-box">{{ job.log_text }}</div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const logBox = document.getElementById('log-box');
+  const badge = document.getElementById('status-badge');
+  const pollMsg = document.getElementById('poll-status');
+  let done = {{ 'true' if job.status in ('done', 'error') else 'false' }};
+
+  function scrollBottom() { logBox.scrollTop = logBox.scrollHeight; }
+  scrollBottom();
+
+  function poll() {
+    fetch("{{ url_for('admin.job_log', job_id=job.id) }}")
+      .then(r => r.json())
+      .then(data => {
+        logBox.textContent = data.log;
+        scrollBottom();
+        badge.textContent = data.status;
+        badge.className = 'flow-chip status-' + data.status;
+        if (data.status === 'done' || data.status === 'error') {
+          done = true;
+          if (pollMsg) pollMsg.textContent = 'finished';
+          return;
+        }
+        if (pollMsg) pollMsg.textContent = 'polling…';
+        setTimeout(poll, 1500);
+      })
+      .catch(() => setTimeout(poll, 3000));
+  }
+
+  if (!done) setTimeout(poll, 1500);
+})();
+</script>
+{% endblock %}

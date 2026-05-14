@@ -1,0 +1,78 @@
+# HumanEntropy — pipeline configuration
+# Replaces scattered CLI flags. All values have sensible defaults.
+# Environment variables override any value: HE_<SECTION>_<KEY> (uppercase).
+
+capture:
+  mode: stdin              # stdin | netflow | ebpf | libpcap
+  netflow_host: "0.0.0.0"
+  netflow_port: 2055
+  interfaces: []           # for libpcap/ebpf mode; empty = auto-detect
+
+transport:
+  mode: stdin              # stdin | kafka
+  brokers:
+    - "localhost:9092"
+  topic_raw: "raw-flows"
+  topic_alerts: "alerts"
+  group_id: "humanentropy-detection"
+
+enrichment:
+  enabled: true
+  asn_db: "data/asn/pyasn.dat"
+  geoip_db: "data/geoip/GeoLite2-ASN.mmdb"
+  peer_count_backend: memory   # memory | redis
+  redis_url: "redis://localhost:6379"
+  peer_window_hours: 24
+  ja3_list: "models/ja3_malicious.txt"   # known-malicious JA3 hashes
+
+detection:
+  nn_threshold: null         # null = load from models/threshold.json
+  nn_model: "models/classifier.pt"
+  nn_scaler: "models/scaler.pkl"
+  layer3_threshold: 0.005
+  layer3_consecutive: 4
+  layer4_interval: 600       # seconds between Layer 4 scans
+  layer4_lookback_hours: 168
+  dns_detector: true         # score DNS flows instead of filtering port 53
+  segment_baseline: true     # per-segment IsolationForest anomaly scoring
+  segment_baseline_dir: "models/baselines"
+  drift_ref: "models/drift_ref.json"   # built by training pipeline; disables monitor if absent
+  graph_analyzer: true                 # hub+spoke topology detection
+  graph_window_hours: 24
+  tls_fingerprinting: true             # JA3/JA4 from ClientHello payload
+  nn_tls_model: "models/classifier_tls.pt"
+  nn_tls_scaler: "models/scaler_tls.pkl"
+
+filtering:
+  filter_multicast: true
+  filtered_ports:            # hard-suppressed (not scored) — keep this list short
+    - 67    # DHCP
+    - 68    # DHCP
+    - 514   # syslog — regular heartbeat traffic is beacon-like but never a realistic C2 vector
+    - 5355  # LLMNR
+
+integration:
+  dashboard_url: "http://localhost:5000"
+  ingest_token: ""           # set via HUMANENTROPY_TOKEN env var in production
+  siem:
+    enabled: false
+    format: cef              # cef | ecs
+    syslog_host: ""
+    syslog_port: 514
+    syslog_transport: udp    # udp | tcp
+    min_confidence: 0.6
+  webhook:
+    enabled: false
+    url: ""
+    secret: ""               # set via SOAR_SECRET env var in production
+    min_confidence: 0.85
+    min_layers: 2
+
+storage:
+  # Use postgresql:// for production, sqlite:// for development
+  alerts_db: "sqlite:///humanentropy.db"
+  session_db: "sqlite:///humanentropy.db"   # use timescaledb:// for TimescaleDB
+
+logging:
+  level: INFO
+  format: json               # json | text

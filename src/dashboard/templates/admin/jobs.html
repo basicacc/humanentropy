@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Jobs{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Background Work</div>
+    <h2 class="mb-0" style="font-size:1.3rem;color:var(--white)">Job Queue</h2>
+    <div style="color:var(--muted);font-size:0.82rem;margin-top:0.3rem">
+      All extraction, inspection, training, and evaluation tasks.
+    </div>
+  </div>
+  <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-secondary">Back</a>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    {% if jobs %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Type</th>
+            <th>Status</th>
+            <th>Created</th>
+            <th>Finished</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for job in jobs %}
+          <tr>
+            <td style="color:var(--muted)">{{ job.id }}</td>
+            <td>{{ job.type }}</td>
+            <td><span class="status-{{ job.status }} fw-semibold">{{ job.status }}</span></td>
+            <td style="font-family:monospace;font-size:0.78rem;color:var(--muted)">{{ job.created_at[:19] }}</td>
+            <td style="font-family:monospace;font-size:0.78rem;color:var(--muted)">
+              {{ job.finished_at[:19] if job.finished_at else '—' }}
+            </td>
+            <td class="text-end">
+              <a href="{{ url_for('admin.job_detail', job_id=job.id) }}"
+                 class="btn btn-outline-secondary btn-sm">Open</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div style="text-align:center;color:var(--muted);padding:3rem">No jobs yet.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

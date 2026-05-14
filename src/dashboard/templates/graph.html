@@ -1,0 +1,534 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Connections{% endblock %}
+
+{% block extra_styles %}
+.view-tab { font-size: 0.72rem; padding: 0.2rem 0.65rem; border: 1px solid var(--border);
+            border-radius: 3px; background: none; color: var(--text-2); cursor: pointer;
+            font-family: inherit; transition: all 0.12s; }
+.view-tab.active { border-color: var(--text); color: var(--text); background: var(--surface-3); }
+
+#graph-wrap {
+  width: 100%; height: calc(100vh - 210px); min-height: 600px; position: relative; overflow: hidden;
+  background: #080a0f;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+#graph-svg { width: 100%; height: 100%; display: block; }
+
+/* Node blocks */
+.nd { cursor: grab; }
+.nd:active { cursor: grabbing; }
+.nd rect.frame { rx: 4; ry: 4; stroke-width: 1.5;
+  filter: drop-shadow(0 2px 8px rgba(0,0,0,0.7)); transition: filter 0.15s; }
+.nd:hover rect.frame { filter: drop-shadow(0 2px 18px rgba(255,255,255,0.14)); }
+
+/* Tooltip */
+.tip-box {
+  position: absolute; pointer-events: none; display: none;
+  background: #0f1117; border: 1px solid #2d3748;
+  border-radius: 5px; padding: 0.65rem 0.9rem;
+  font-size: 0.73rem; color: #e5e7eb; z-index: 20;
+  max-width: 300px; line-height: 1.6; box-shadow: 0 6px 24px rgba(0,0,0,0.7);
+}
+.tip-box strong { color: #f9fafb; display: block; margin-bottom: 0.3rem; font-size: 0.8rem; }
+.tip-row { color: #9ca3af; }
+.tip-mono { font-family: monospace; color: #d1d5db; }
+.tip-conf { margin-top: 0.3rem; font-weight: 600; }
+
+/* Legend */
+.graph-legend { display: flex; gap: 1.25rem; flex-wrap: wrap;
+                padding: 0.5rem 1rem; font-size: 0.71rem; color: var(--muted);
+                border-top: 1px solid var(--border); }
+.leg-sw { display: inline-block; width: 10px; height: 10px;
+          border-radius: 2px; margin-right: 0.3rem; vertical-align: middle; }
+
+/* Table */
+.conn-tbl { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.conn-tbl th { padding: 0.4rem 0.75rem; color: var(--muted); font-weight: 500; text-align: left;
+               border-bottom: 1px solid var(--border); font-size: 0.7rem; white-space: nowrap;
+               cursor: pointer; user-select: none; }
+.conn-tbl th:hover { color: var(--text); }
+.conn-tbl td { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.conn-tbl tr:last-child td { border-bottom: none; }
+.conn-tbl tr:hover td { background: var(--surface-2); cursor: pointer; }
+.conn-tbl tr.sev-critical td:first-child { border-left: 2px solid var(--red); }
+.conn-tbl tr.sev-high     td:first-child { border-left: 2px solid var(--amber); }
+.conf-bar-wrap { display: flex; align-items: center; gap: 0.5rem; }
+.conf-bar { height: 4px; border-radius: 2px; flex-shrink: 0; }
+.sort-arrow { opacity: 0.35; font-size: 0.65rem; }
+.sort-arrow.active { opacity: 1; }
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <span>Network Graph
+      <span id="conn-stats" class="text-muted" style="font-size:0.72rem;font-weight:400"></span>
+    </span>
+    <div style="display:flex;gap:0.5rem;align-items:center">
+      <div style="display:flex;gap:0.25rem">
+        <button class="view-tab active" id="tab-graph" onclick="switchView('graph')">Graph</button>
+        <button class="view-tab"        id="tab-table" onclick="switchView('table')">Table</button>
+      </div>
+      <div style="width:1px;height:16px;background:var(--border)"></div>
+      <button class="view-tab active" id="gw-24"  onclick="loadData(24)">24h</button>
+      <button class="view-tab"        id="gw-168" onclick="loadData(168)">7d</button>
+      <div style="width:1px;height:16px;background:var(--border)"></div>
+      <button class="view-tab" id="btn-reset" onclick="resetLayout()" title="Re-run simulation">↺ reset</button>
+    </div>
+  </div>
+
+  <!-- Graph view -->
+  <div id="view-graph">
+    <div id="graph-wrap">
+      <svg id="graph-svg"></svg>
+      <div id="g-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:0.85rem">Loading…</div>
+      <div id="g-empty"   style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#6b7280;font-size:0.85rem">No connections in this window.</div>
+    </div>
+    <div class="tip-box" id="tip"></div>
+    <div class="graph-legend">
+      <span><span class="leg-sw" style="background:#0d1f3c;border:1px solid #2563eb"></span>internal host</span>
+      <span><span class="leg-sw" style="background:#7f1d1d;border:1px solid #f03e3e"></span>critical ≥0.85</span>
+      <span><span class="leg-sw" style="background:#451a03;border:1px solid #f59e0b"></span>high ≥0.70</span>
+      <span><span class="leg-sw" style="background:#1a1a1a;border:1px solid #374151"></span>low</span>
+      <span style="color:var(--border-2)">|</span>
+      <span>scroll=zoom · drag node · click=threats</span>
+    </div>
+  </div>
+
+  <!-- Table view -->
+  <div id="view-table" style="display:none">
+    <div id="tbl-loading" style="padding:3rem;text-align:center;color:var(--muted)">Loading…</div>
+    <div id="tbl-empty"   style="padding:3rem;text-align:center;color:var(--muted);display:none">No connections.</div>
+    <div id="tbl-wrap" style="display:none;overflow-x:auto">
+      <table class="conn-tbl">
+        <thead><tr>
+          <th onclick="sortBy('conf')">Confidence <span class="sort-arrow active" id="sort-conf">↓</span></th>
+          <th onclick="sortBy('src')">Source <span class="sort-arrow" id="sort-src">↕</span></th>
+          <th style="width:20px"></th>
+          <th onclick="sortBy('dst')">Destination <span class="sort-arrow" id="sort-dst">↕</span></th>
+          <th onclick="sortBy('port')">Ports <span class="sort-arrow" id="sort-port">↕</span></th>
+          <th onclick="sortBy('cnt')">Alerts <span class="sort-arrow" id="sort-cnt">↕</span></th>
+          <th>Layers</th>
+          <th>Reason</th>
+        </tr></thead>
+        <tbody id="conn-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='d3.min.js') }}"></script>
+<script>
+(function(){
+'use strict';
+
+let _nodes = [], _edges = [], _hours = 24;
+let _sortKey = 'conf', _sortAsc = false;
+let _view = 'graph';
+let _sim = null, _zoom = null, _svg = null;
+
+window.onForceRefresh = () => loadData(_hours);
+
+/* ── helpers ── */
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function confColor(c){ return c>=0.85?'#f87171':c>=0.70?'#fbbf24':'#9ca3af'; }
+function edgeStroke(c){ return c>=0.85?'#f03e3e':c>=0.70?'#f59e0b':'#374151'; }
+function edgeMarker(c){ return c>=0.85?'url(#arr-red)':c>=0.70?'url(#arr-amb)':'url(#arr-dim)'; }
+function nodeTheme(n){
+  if(n.type==='source') return { bg:'#0b1d38', border:'#2563eb', hdr:'#1e3a8a', hdrText:'#93c5fd', label:'INTERNAL' };
+  const c = n.max_conf||0;
+  if(c>=0.85) return { bg:'#3b0000', border:'#f03e3e', hdr:'#7f1d1d', hdrText:'#fca5a5', label:'● CRITICAL' };
+  if(c>=0.70) return { bg:'#2c1800', border:'#f59e0b', hdr:'#451a03', hdrText:'#fcd34d', label:'● HIGH' };
+  return { bg:'#111318', border:'#374151', hdr:'#1c1f26', hdrText:'#6b7280', label:'○ LOW' };
+}
+
+/* ── block dimensions ── */
+const BW = 214, HDR = 22, RH = 16.5, PY = 9, PX = 10;
+function blockRows(n){
+  const r=[];
+  r.push({k:'IP',  v:n.id, mono:true});
+  if(n.hostname && n.hostname!==n.id) r.push({k:'HOST',v:n.hostname.split('.')[0],mono:true});
+  if(n.max_conf>0) r.push({k:'CONF',v:n.max_conf.toFixed(4),color:confColor(n.max_conf)});
+  r.push({k:'ALERTS',v:String(n.alert_cnt||0)});
+  if((n.layers||[]).length) r.push({k:'LAYERS',v:n.layers.map(l=>'L'+l).join('  ')});
+  if(n.l2_model)  r.push({k:'MODEL',v:n.l2_model,mono:true});
+  if(n.detector && n.detector!=='standard') r.push({k:'DETECT',v:n.detector});
+  if(n.asn_name)  r.push({k:'ASN',v:n.asn_name.slice(0,24)});
+  if(n.is_cdn)    r.push({k:'CDN',v:'yes',color:'#22c55e'});
+  return r;
+}
+function blockH(n){ return HDR + PY + blockRows(n).length*RH + PY; }
+function blockW(){ return BW; }
+
+/* ── View toggle ── */
+window.switchView = function(v){
+  _view=v;
+  document.getElementById('view-graph').style.display = v==='graph'?'':'none';
+  document.getElementById('view-table').style.display = v==='table'?'':'none';
+  document.getElementById('tab-graph').classList.toggle('active',v==='graph');
+  document.getElementById('tab-table').classList.toggle('active',v==='table');
+  if(v==='graph' && _nodes.length) drawGraph();
+};
+
+/* ── Time window ── */
+window.loadData = function(h){
+  _hours=h;
+  ['gw-24','gw-168'].forEach(id=>document.getElementById(id)?.classList.remove('active'));
+  document.getElementById('gw-'+h)?.classList.add('active');
+  document.getElementById('g-loading').style.display='flex';
+  document.getElementById('g-empty').style.display='none';
+  fetch('/api/graph?hours='+h)
+    .then(r=>r.json())
+    .then(d=>{
+      _nodes=d.nodes||[];
+      _edges=d.edges||[];
+      const s=document.getElementById('conn-stats');
+      s.textContent=_nodes.length?`— ${_nodes.length} hosts · ${_edges.length} connections`:'';
+      document.getElementById('g-loading').style.display='none';
+      if(!_nodes.length){ document.getElementById('g-empty').style.display='flex'; return; }
+      if(_view==='graph') drawGraph();
+      renderTable();
+    })
+    .catch(()=>{ document.getElementById('g-loading').textContent='Failed to load.'; });
+};
+
+window.resetLayout = function(){
+  if(_sim){ _sim.alpha(0.8).alphaTarget(0).restart(); }
+};
+
+
+/* ════════════════════════════════════════════════════════════
+   FORCE-DIRECTED IDA PRO-STYLE GRAPH
+   ════════════════════════════════════════════════════════════ */
+function drawGraph(){
+  if(_sim) _sim.stop();
+
+  const wrap = document.getElementById('graph-wrap');
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  _svg = d3.select('#graph-svg').attr('viewBox',`0 0 ${W} ${H}`).style('height','');
+  const svg = _svg;
+  wrap.style.overflowY='hidden';
+  svg.selectAll('*').remove();
+
+  // ── defs: arrowhead markers ──
+  const defs = svg.append('defs');
+  [['arr-red','#f03e3e'],['arr-amb','#f59e0b'],['arr-dim','#4b5563']].forEach(([id,fill])=>{
+    defs.append('marker').attr('id',id)
+      .attr('markerWidth',9).attr('markerHeight',9)
+      .attr('refX',7).attr('refY',4).attr('orient','auto')
+      .append('path').attr('d','M0,0 L0,8 L9,4 z').attr('fill',fill).attr('opacity',0.9);
+  });
+  // glow filter for source nodes
+  const flt = defs.append('filter').attr('id','glow').attr('x','-30%').attr('y','-30%').attr('width','160%').attr('height','160%');
+  flt.append('feGaussianBlur').attr('stdDeviation','4').attr('result','blur');
+  const merge = flt.append('feMerge');
+  merge.append('feMergeNode').attr('in','blur');
+  merge.append('feMergeNode').attr('in','SourceGraphic');
+
+  // ── root group (zoom/pan target) ──
+  const root = svg.append('g').attr('class','root');
+  _zoom = d3.zoom().scaleExtent([0.05,4]).on('zoom', ev=>root.attr('transform',ev.transform));
+  svg.call(_zoom);
+
+  // ── prepare node objects with width/height for collision ──
+  const nodeMap = {};
+  _nodes.forEach(n=>{
+    n._w = blockW();
+    n._h = blockH(n);
+    n._r = Math.sqrt(n._w*n._w + n._h*n._h)/2;  // bounding circle radius
+    nodeMap[n.id]=n;
+  });
+
+  // Fixed large coordinate space — simulation runs here, zoom maps it to the viewport
+  const CW = 3200, CH = 2000;
+
+  const srcNodes = _nodes.filter(n=>n.type==='source');
+  const dstNodes = _nodes.filter(n=>n.type!=='source');
+  _nodes.forEach(n=>{ delete n.x; delete n.y; delete n.vx; delete n.vy; });
+
+  // Sources: evenly spaced column on the left
+  srcNodes.forEach((n,i)=>{
+    n.x = CW*0.10 + (Math.random()-0.5)*80;
+    n.y = 120 + i*(Math.max(CH-240,1)/Math.max(srcNodes.length-1,1)) + (Math.random()-0.5)*30;
+  });
+
+  // Destinations: grid across the right ~75% of the space
+  const dcols = Math.ceil(Math.sqrt(dstNodes.length*1.8));
+  const drows = Math.ceil(dstNodes.length/dcols);
+  dstNodes.forEach((n,i)=>{
+    const col=i%dcols, row=Math.floor(i/dcols);
+    const cellW=(CW*0.80)/dcols, cellH=(CH-100)/drows;
+    n.x = CW*0.18 + col*cellW + (Math.random()-0.5)*cellW*0.35;
+    n.y = 80 + row*cellH + (Math.random()-0.5)*cellH*0.35;
+  });
+
+  // Set initial zoom so the whole CW×CH space fits the viewport
+  const initScale = Math.min(W/CW, H/CH)*0.94;
+  const initTx = (W-CW*initScale)/2, initTy = (H-CH*initScale)/2;
+  svg.call(_zoom.transform, d3.zoomIdentity.translate(initTx,initTy).scale(initScale));
+
+  // ── build link objects ──
+  const links = _edges
+    .filter(e=>nodeMap[e.source]&&nodeMap[e.target])
+    .map(e=>({ ...e, source:e.source, target:e.target }));
+
+  // ── layers: edge → node on top ──
+  const edgeLayer = root.append('g').attr('class','edges');
+  const nodeLayer = root.append('g').attr('class','nodes');
+
+  // ── force simulation ──
+  _sim = d3.forceSimulation(_nodes)
+    .force('link', d3.forceLink(links)
+      .id(d=>d.id)
+      .distance(d=> 520 + (d.max_conf||0)*280)
+      .strength(0.25))
+    .force('charge', d3.forceManyBody().strength(-3800).distanceMax(CW*0.35))
+    .force('collide', d3.forceCollide().radius(d=>d._r*1.6+30).strength(0.92).iterations(5))
+    .force('x', d3.forceX(d=>d.type==='source'?CW*0.10:CW*0.62).strength(0.06))
+    .force('y', d3.forceY(CH/2).strength(0.025))
+    .alphaDecay(0.018);
+
+  // ── render edges (paths + port labels) ──
+  const edgePaths = edgeLayer.selectAll('path.elink')
+    .data(links).join('path').attr('class','elink')
+    .attr('fill','none')
+    .attr('stroke', e=>edgeStroke(e.max_conf||0))
+    .attr('stroke-width', e=>Math.max(1.4,Math.min(3.2,1+Math.log((e.weight||1)+1))))
+    .attr('opacity', e=>(e.max_conf||0)>=0.85?0.85:(e.max_conf||0)>=0.70?0.72:0.4)
+    .attr('marker-end', e=>edgeMarker(e.max_conf||0))
+    .attr('cursor','pointer')
+    .on('mouseover',(ev,e)=>{
+      showTip(ev,`
+        <strong>${esc(e.source.id||e.source)} → ${esc(e.target.id||e.target)}</strong>
+        <div class="tip-row">Ports: <span class="tip-mono">${(e.ports||[]).join(', ')||'—'}</span></div>
+        <div class="tip-row">Layers: ${(e.layers||[]).map(l=>'L'+l).join(' ')||'—'}</div>
+        <div class="tip-conf" style="color:${edgeStroke(e.max_conf||0)}">conf ${(e.max_conf||0).toFixed(4)} · ${e.weight} alert${e.weight!==1?'s':''}</div>
+        ${e.reason?`<div class="tip-row" style="font-size:0.68rem;margin-top:0.2rem">${esc(e.reason)}</div>`:''}
+      `);
+    })
+    .on('mousemove', ev=>moveTip(ev))
+    .on('mouseleave',()=>hideTip())
+    .on('click',(ev,e)=>window.location.href='/threats?search='+encodeURIComponent(e.target.id||e.target));
+
+  const edgeLabels = edgeLayer.selectAll('text.elab')
+    .data(links.filter(e=>(e.ports||[]).length)).join('text').attr('class','elab')
+    .attr('font-size',9).attr('font-family','monospace')
+    .attr('fill',e=>edgeStroke(e.max_conf||0)).attr('opacity',0.7)
+    .attr('text-anchor','middle').attr('pointer-events','none')
+    .text(e=>':'+(e.ports||[]).slice(0,2).join('/:'));
+
+  // ── render node groups ──
+  const tip = document.getElementById('tip');
+  const ndGroups = nodeLayer.selectAll('g.nd')
+    .data(_nodes).join('g').attr('class','nd');
+
+  ndGroups.each(function(n){
+    const g = d3.select(this);
+    const th = nodeTheme(n);
+    const bh = n._h;
+
+    // frame
+    g.append('rect').attr('class','frame')
+      .attr('x',-BW/2).attr('y',-bh/2)
+      .attr('width',BW).attr('height',bh)
+      .attr('rx',4).attr('ry',4)
+      .attr('fill',th.bg).attr('stroke',th.border)
+      .attr('filter', n.type==='source'?'url(#glow)':null);
+
+    // header bar
+    g.append('rect')
+      .attr('x',-BW/2).attr('y',-bh/2)
+      .attr('width',BW).attr('height',HDR)
+      .attr('rx',4).attr('ry',4)
+      .attr('fill',th.hdr).attr('stroke','none');
+    // header bottom fill (cover rounded bottom of header rect)
+    g.append('rect')
+      .attr('x',-BW/2).attr('y',-bh/2+HDR-4)
+      .attr('width',BW).attr('height',4)
+      .attr('fill',th.hdr);
+
+    // header divider
+    g.append('line')
+      .attr('x1',-BW/2).attr('y1',-bh/2+HDR)
+      .attr('x2', BW/2).attr('y2',-bh/2+HDR)
+      .attr('stroke',th.border).attr('stroke-width',0.6).attr('opacity',0.5);
+
+    // header label
+    g.append('text')
+      .attr('x',-BW/2+PX).attr('y',-bh/2+HDR-7)
+      .attr('font-size',8.5).attr('font-family','monospace').attr('letter-spacing','0.08em')
+      .attr('fill',th.hdrText).attr('pointer-events','none')
+      .text(th.label);
+
+    // alert count badge
+    g.append('text')
+      .attr('x',BW/2-PX).attr('y',-bh/2+HDR-7)
+      .attr('text-anchor','end').attr('font-size',8.5).attr('font-family','monospace')
+      .attr('fill','#6b7280').attr('pointer-events','none')
+      .text((n.alert_cnt||0)+(n.alert_cnt===1?' alert':' alerts'));
+
+    // info rows
+    const rows = blockRows(n);
+    rows.forEach((row,ri)=>{
+      const ry = -bh/2 + HDR + PY + ri*RH + RH - 4;
+
+      g.append('text')
+        .attr('x',-BW/2+PX).attr('y',ry)
+        .attr('font-size',8).attr('font-family','monospace')
+        .attr('fill','#3d4451').attr('pointer-events','none')
+        .text(row.k);
+
+      g.append('text')
+        .attr('x',-BW/2+PX+52).attr('y',ry)
+        .attr('font-size', row.mono?8.8:9)
+        .attr('font-family', row.mono?'monospace':'inherit')
+        .attr('fill', row.color||'#c9d1d9').attr('pointer-events','none')
+        .text(row.v.length>26?row.v.slice(0,25)+'…':row.v);
+
+      if(ri<rows.length-1){
+        g.append('line')
+          .attr('x1',-BW/2+PX/2).attr('y1',ry+3.5)
+          .attr('x2', BW/2-PX/2).attr('y2',ry+3.5)
+          .attr('stroke',th.border).attr('stroke-width',0.3).attr('opacity',0.12);
+      }
+    });
+
+    // hit-target overlay (transparent, captures events)
+    g.append('rect').attr('class','hit')
+      .attr('x',-BW/2).attr('y',-bh/2)
+      .attr('width',BW).attr('height',bh)
+      .attr('fill','transparent')
+      .on('mouseover',ev=>{
+        const rows=blockRows(n);
+        showTip(ev,`
+          <strong>${esc(n.hostname||n.id)}</strong>
+          ${rows.map(r=>`<div class="tip-row"><span style="color:#4b5563;margin-right:0.4em;font-size:0.67rem">${r.k}</span><span class="${r.mono?'tip-mono':''}" ${r.color?`style="color:${r.color}"`:''}>${esc(r.v)}</span></div>`).join('')}
+          <div class="tip-row" style="margin-top:0.25rem;font-size:0.67rem;color:#4b5563">click → filter threats</div>
+        `);
+      })
+      .on('mousemove', ev=>moveTip(ev))
+      .on('mouseleave',()=>hideTip())
+      .on('click',()=>window.location.href='/threats?search='+encodeURIComponent(n.hostname||n.id));
+  });
+
+  // ── drag behavior ──
+  ndGroups.call(
+    d3.drag()
+      .on('start',(ev,d)=>{ if(!ev.active) _sim.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag', (ev,d)=>{ d.fx=ev.x; d.fy=ev.y; })
+      .on('end',  (ev,d)=>{ if(!ev.active) _sim.alphaTarget(0); d.fx=null; d.fy=null; })
+  );
+
+  // ── tick: update positions ──
+  _sim.on('tick',()=>{
+    // edge paths: compute border intersect points
+    edgePaths.attr('d', e=>{
+      const s = e.source, t = e.target;
+      // direction vector
+      const dx=t.x-s.x, dy=t.y-s.y;
+      const len=Math.sqrt(dx*dx+dy*dy)||1;
+      const ux=dx/len, uy=dy/len;
+      // exit point from source block border
+      const sHW=s._w/2, sHH=s._h/2;
+      const tScale = Math.min(Math.abs(sHW/ux||1e9), Math.abs(sHH/uy||1e9));
+      const sx = s.x + ux*tScale;
+      const sy = s.y + uy*tScale;
+      // entry point into target block border
+      const tHW=t._w/2, tHH=t._h/2;
+      const dScale = Math.min(Math.abs(tHW/ux||1e9), Math.abs(tHH/uy||1e9));
+      const tx = t.x - ux*(dScale+8);  // +8 for arrowhead
+      const ty = t.y - uy*(dScale+8);
+      // cubic bezier: control points at 40% of segment
+      const cx1 = sx + ux*(len*0.35), cy1 = sy + uy*(len*0.35);
+      const cx2 = tx - ux*(len*0.35), cy2 = ty - uy*(len*0.35);
+      return `M${sx},${sy} C${cx1},${cy1} ${cx2},${cy2} ${tx},${ty}`;
+    });
+
+    edgeLabels.attr('x',e=>(e.source.x+e.target.x)/2)
+              .attr('y',e=>(e.source.y+e.target.y)/2-5);
+
+    ndGroups.attr('transform',n=>`translate(${n.x},${n.y})`);
+  });
+}
+
+/* ── Tooltip helpers ── */
+function showTip(ev,html){
+  const tip=document.getElementById('tip');
+  tip.innerHTML=html; tip.style.display='block'; moveTip(ev);
+}
+function moveTip(ev){
+  const tip=document.getElementById('tip');
+  const wrap=document.getElementById('graph-wrap');
+  const rect=wrap.getBoundingClientRect();
+  const x=ev.clientX-rect.left, y=ev.clientY-rect.top;
+  const tw=300;
+  tip.style.left=(x+16+tw>rect.width?x-tw-8:x+16)+'px';
+  tip.style.top=Math.min(y-8,rect.height-220)+'px';
+}
+function hideTip(){ document.getElementById('tip').style.display='none'; }
+
+/* ════════════════════════════════════════════════════════════
+   TABLE
+   ════════════════════════════════════════════════════════════ */
+window.sortBy = function(key){
+  _sortAsc = (_sortKey===key) ? !_sortAsc : (key==='src'||key==='dst'||key==='port');
+  _sortKey = key;
+  document.querySelectorAll('.sort-arrow').forEach(el=>{ el.classList.remove('active'); el.textContent='↕'; });
+  const el=document.getElementById('sort-'+key);
+  if(el){ el.classList.add('active'); el.textContent=_sortAsc?'↑':'↓'; }
+  renderTable();
+};
+
+function renderTable(){
+  const wrap=document.getElementById('tbl-wrap');
+  const empty=document.getElementById('tbl-empty');
+  const tbody=document.getElementById('conn-tbody');
+  if(!wrap) return;
+  document.getElementById('tbl-loading').style.display='none';
+  if(!_edges.length){ wrap.style.display='none'; empty.style.display=''; return; }
+  empty.style.display='none'; wrap.style.display='';
+
+  const sorted=[..._edges].sort((a,b)=>{
+    let va,vb;
+    if(_sortKey==='conf')     { va=a.max_conf; vb=b.max_conf; }
+    else if(_sortKey==='cnt') { va=a.weight;   vb=b.weight; }
+    else if(_sortKey==='port'){ va=(a.ports||[])[0]||0; vb=(b.ports||[])[0]||0; }
+    else if(_sortKey==='src') { va=a.source;   vb=b.source; }
+    else if(_sortKey==='dst') { va=a.target;   vb=b.target; }
+    else                      { va=a.max_conf; vb=b.max_conf; }
+    if(typeof va==='string') return _sortAsc?va.localeCompare(vb):vb.localeCompare(va);
+    return _sortAsc?va-vb:vb-va;
+  });
+
+  tbody.innerHTML=sorted.map(e=>{
+    const conf=e.max_conf||0;
+    const sev=conf>=0.85?'critical':conf>=0.70?'high':'medium';
+    const cColor=conf>=0.85?'var(--red)':conf>=0.70?'var(--amber)':'var(--text-2)';
+    const bColor=conf>=0.85?'#f03e3e':conf>=0.70?'#f59e0b':'#4b5563';
+    const ports=(e.ports||[]).join(', ')||'—';
+    const layers=(e.layers||[]).map(l=>`<span class="badge-layer badge-l${l}" style="font-size:0.65rem">L${l}</span>`).join(' ');
+    const src=typeof e.source==='object'?e.source.id:e.source;
+    const dst=typeof e.target==='object'?e.target.id:e.target;
+    const rhtml=e.reason?`<div style="font-size:0.7rem;color:var(--text-2);margin-top:0.1rem">${esc(e.reason).replace(/;/g,' ·')}</div>`:'';
+    return `<tr class="sev-${sev}" onclick="window.location.href='/threats?search=${encodeURIComponent(dst)}'">
+      <td><div class="conf-bar-wrap"><div class="conf-bar" style="width:${Math.round(conf*60)}px;background:${bColor}"></div><span style="font-family:monospace;color:${cColor}">${conf.toFixed(4)}</span></div></td>
+      <td style="font-family:monospace;font-size:0.78rem">${esc(src)}</td>
+      <td style="color:var(--muted);padding:0 0.2rem">→</td>
+      <td style="font-family:monospace;font-size:0.78rem">${esc(dst)}</td>
+      <td style="font-family:monospace;font-size:0.75rem;color:var(--text-2)">${esc(ports)}</td>
+      <td style="color:var(--muted)">${e.weight}</td>
+      <td>${layers}</td>
+      <td>${rhtml}</td>
+    </tr>`;
+  }).join('');
+}
+
+loadData(24);
+})();
+</script>
+{% endblock %}

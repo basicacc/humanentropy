@@ -1,0 +1,371 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Flow {{ flow_id[:16] }}…{% endblock %}
+
+{% block extra_styles %}
+.flow-id { font-family:monospace; font-size:0.82rem; word-break:break-all; color:var(--text-2); }
+.feat-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:0.5rem; }
+.feat-card { background:var(--surface-2); border:1px solid var(--border); border-radius:3px;
+             padding:0.5rem 0.65rem; }
+.feat-key  { font-size:0.68rem; color:var(--muted); margin-bottom:0.15rem; }
+.feat-val  { font-size:1.05rem; font-family:monospace; }
+.feat-val.danger { color:var(--red); }
+.feat-val.muted  { color:var(--text-2); }
+.tbl { width:100%; border-collapse:collapse; font-size:0.8rem; }
+.tbl th { padding:0.4rem 0.75rem; color:var(--muted); font-weight:500; text-align:left;
+          border-bottom:1px solid var(--border); font-size:0.72rem; }
+.tbl td { padding:0.45rem 0.75rem; border-bottom:1px solid var(--border); vertical-align:middle; }
+.tbl tr:last-child td { border-bottom:none; }
+.tbl tr.row-fp td { opacity:0.55; }
+.tbl tr.row-tp td { background:rgba(34,197,94,0.04); }
+.review-fp { color:var(--muted); font-size:0.75rem; }
+.review-tp { color:var(--green); font-size:0.75rem; }
+.sub-scores { font-size:0.68rem; color:var(--muted); margin-top:0.15rem; }
+.meta-section { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:0.65rem; }
+.meta-item-key { font-size:0.68rem; color:var(--muted); margin-bottom:0.15rem; }
+.meta-item-val { font-size:0.82rem; font-family:monospace; color:var(--text-2); word-break:break-all; }
+.hn-main { font-size:0.82rem; font-family:monospace; color:var(--text); }
+.hn-sub  { font-size:0.72rem; color:var(--muted); }
+{% endblock %}
+
+{% block content %}
+<!-- Back nav -->
+<div class="mb-2">
+  <a href="{{ url_for('main.threats') }}" class="btn btn-sm btn-ghost">&larr; Threat Queue</a>
+</div>
+
+<!-- Flow ID header -->
+<div class="card mb-3">
+  <div class="card-body" style="padding:0.65rem 1rem">
+    <div style="font-size:0.68rem;color:var(--muted);margin-bottom:0.2rem">Flow ID</div>
+    <div class="flow-id">{{ flow_id }}</div>
+  </div>
+</div>
+
+<!-- Summary metrics -->
+<div class="row-grid col-4 mb-3">
+  <div class="card metric-card">
+    <div class="metric-label">Layers Triggered</div>
+    <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.5rem">
+      {% for layer in layers %}
+        <span class="badge-layer badge-l{{ layer }}">L{{ layer }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card metric-card">
+    <div class="metric-label">Avg L2 Confidence</div>
+    <div class="metric-value {% if avg_confidence and avg_confidence >= 0.8 %}style="color:var(--red)"{% endif %}">
+      {{ "%.3f"|format(avg_confidence) if avg_confidence is not none else 'n/a' }}
+    </div>
+  </div>
+  <div class="card metric-card">
+    <div class="metric-label">Peak L2 Confidence</div>
+    <div class="metric-value" style="color:var(--amber)">
+      {{ "%.3f"|format(max_confidence) if max_confidence is not none else 'n/a' }}
+    </div>
+  </div>
+  <div class="card metric-card">
+    <div class="metric-label">Window</div>
+    <div style="font-size:0.68rem;color:var(--muted);margin-top:0.35rem">first</div>
+    <div style="font-family:monospace;font-size:0.78rem">{{ first_seen[:19] }}</div>
+    <div style="font-size:0.68rem;color:var(--muted);margin-top:0.25rem">last</div>
+    <div style="font-family:monospace;font-size:0.78rem">{{ last_seen[:19] }}</div>
+  </div>
+</div>
+
+{% set _reason = metadata.get('reason', '') if metadata else '' %}
+{% set _detector = metadata.get('detector', '') if metadata else '' %}
+{% if _reason %}
+<!-- Detection reason banner -->
+<div class="card mb-3" style="border-left:3px solid var(--amber)">
+  <div class="card-body" style="padding:0.75rem 1rem">
+    <div style="font-size:0.68rem;color:var(--muted);margin-bottom:0.3rem;text-transform:uppercase;letter-spacing:0.05em">
+      Detection Reason{% if _detector %} · <span style="color:var(--text-2)">{{ _detector }}</span>{% endif %}
+    </div>
+    <div style="font-size:0.85rem;color:var(--text);line-height:1.5">
+      {% for part in _reason.split(';') %}
+        {% set p = part.strip() %}
+        {% if p %}
+        <div style="display:flex;align-items:baseline;gap:0.4rem;margin-bottom:0.1rem">
+          <span style="color:var(--amber);flex-shrink:0">›</span>
+          <span>{{ p }}</span>
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if metadata.get('l2_score') is not none %}
+    <div style="margin-top:0.5rem;font-size:0.72rem;color:var(--muted)">
+      L2 score: <span style="font-family:monospace;color:var(--text-2)">{{ "%.4f"|format(metadata.l2_score) }}</span>
+      · threshold: <span style="font-family:monospace;color:var(--text-2)">{{ metadata.get('l2_threshold', '—') }}</span>
+      {% if metadata.get('l2_model') %}
+      · model: <span style="font-family:monospace;color:var(--text-2)">{{ metadata.l2_model }}</span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if metadata %}
+<!-- Metadata -->
+<div class="card mb-3">
+  <div class="card-header">Investigation Metadata</div>
+  <div class="card-body">
+    <div class="meta-section">
+      <div>
+        <div class="meta-item-key">Source (Peer A)</div>
+        {% set ha = metadata.hostname_a %}{% set ipa = metadata.peer_a_ip %}
+        {% if ha and ha != ipa %}
+          <div class="hn-main">{{ ha }}</div>
+          <div class="hn-sub">{{ ipa }}</div>
+        {% elif ipa %}
+          <div class="meta-item-val">{{ ipa }}</div>
+        {% else %}
+          <div style="color:var(--muted)">n/a</div>
+        {% endif %}
+      </div>
+      <div>
+        <div class="meta-item-key">Destination (Peer B)</div>
+        {% set hb = metadata.hostname_b %}{% set ipb = metadata.peer_b_ip %}
+        {% if hb and hb != ipb %}
+          <div class="hn-main">{{ hb }}</div>
+          <div class="hn-sub">{{ ipb }}</div>
+        {% elif ipb %}
+          <div class="meta-item-val">{{ ipb }}</div>
+        {% else %}
+          <div style="color:var(--muted)">n/a</div>
+        {% endif %}
+      </div>
+      {% if metadata.service_port %}
+      <div>
+        <div class="meta-item-key">Port / Protocol</div>
+        <div class="meta-item-val">
+          {{ metadata.service_port }}
+          {%- if metadata.ip_proto == 6 %}/TCP{% elif metadata.ip_proto == 17 %}/UDP{% elif metadata.ip_proto %}/{{ metadata.ip_proto }}{% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% if metadata.suggested_inspect_target %}
+      <div>
+        <div class="meta-item-key">Suggested Target</div>
+        <div class="meta-item-val" style="color:var(--amber)">{{ metadata.suggested_inspect_target }}</div>
+      </div>
+      {% endif %}
+      {% if metadata.asn_name %}
+      <div>
+        <div class="meta-item-key">ASN</div>
+        <div class="meta-item-val">{{ metadata.asn_name }}{% if metadata.asn %} (AS{{ metadata.asn }}){% endif %}</div>
+      </div>
+      {% endif %}
+      {% if metadata.interface %}
+      <div>
+        <div class="meta-item-key">Interface</div>
+        <div class="meta-item-val">{{ metadata.interface }}</div>
+      </div>
+      {% endif %}
+      {% if metadata.network_scope %}
+      <div>
+        <div class="meta-item-key">Network Scope</div>
+        <div class="meta-item-val">{{ metadata.network_scope }}</div>
+      </div>
+      {% endif %}
+      {% if metadata.is_known_cdn %}
+      <div>
+        <div class="meta-item-key">CDN</div>
+        <div class="meta-item-val" style="color:var(--green)">Yes</div>
+      </div>
+      {% endif %}
+      {% if metadata.ja3 %}
+      <div>
+        <div class="meta-item-key">JA3{% if metadata.ja3_known_malicious %} ⚠{% endif %}</div>
+        <div class="meta-item-val" style="{% if metadata.ja3_known_malicious %}color:var(--red){% endif %}">{{ metadata.ja3[:32] }}…</div>
+      </div>
+      {% endif %}
+      {% if metadata.sni %}
+      <div>
+        <div class="meta-item-key">SNI</div>
+        <div class="meta-item-val">{{ metadata.sni }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Feature summary -->
+{% if feature_summary %}
+<div class="card mb-3">
+  <div class="card-header">Feature Anomalies</div>
+  <div class="card-body">
+    <div class="feat-grid">
+      {% for item in feature_summary %}
+      <div class="feat-card">
+        <div class="feat-key">{{ item.key }}</div>
+        <div class="feat-val {{ item.status }}">
+          {{ "%.4f"|format(item.value) if item.value is number else (item.value or '—') }}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Alert timeline table -->
+<div class="card mb-3">
+  <div class="card-header">Alert History <span class="text-muted" style="font-size:0.72rem;font-weight:400">{{ alerts|length }} alert{{ 's' if alerts|length != 1 else '' }}</span></div>
+  <div class="card-body" style="padding:0">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Layer</th>
+          <th>Confidence</th>
+          <th>Timestamp</th>
+          <th>Review</th>
+          {% if is_admin %}<th></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for alert in alerts %}
+        <tr class="{% if alert.review_label == 0 %}row-fp{% elif alert.review_label == 1 %}row-tp{% endif %}">
+          <td style="color:var(--muted)">{{ alert.id }}</td>
+          <td><span class="badge-layer badge-l{{ alert.layer }}">L{{ alert.layer }}</span></td>
+          <td>
+            {% if alert.layer == 2 %}
+              <span style="color:{% if alert.confidence >= 0.85 %}var(--red){% elif alert.confidence >= 0.7 %}var(--amber){% else %}var(--text-2){% endif %}">
+                {{ "%.3f"|format(alert.confidence) }}
+              </span>
+              {% if alert.metadata.get('l2_ff_score') is not none and alert.metadata.get('l2_lstm_score') is not none %}
+              <div class="sub-scores">FF {{ "%.3f"|format(alert.metadata.l2_ff_score) }} · LSTM {{ "%.3f"|format(alert.metadata.l2_lstm_score) }}</div>
+              {% endif %}
+            {% else %}
+              <span style="color:var(--muted);font-size:0.75rem">rule</span>
+            {% endif %}
+          </td>
+          <td style="font-family:monospace;font-size:0.75rem;color:var(--muted)">{{ alert.timestamp[:19] }}</td>
+          <td id="flow-review-{{ alert.id }}">
+            {% if alert.review_label == 0 %}<span class="review-fp">False Positive</span>
+            {% elif alert.review_label == 1 %}<span class="review-tp">Confirmed Covert</span>
+            {% else %}<span style="color:var(--muted);font-size:0.75rem">—</span>{% endif %}
+          </td>
+          {% if is_admin %}
+          <td id="flow-actions-{{ alert.id }}">
+            {% if alert.review_label is none %}
+            <div style="display:flex;gap:0.35rem;align-items:center;flex-wrap:wrap">
+              <button class="btn btn-sm" style="background:rgba(239,68,68,0.12);color:var(--red);border-color:rgba(239,68,68,0.3)"
+                      onclick="reviewAlert({{ alert.id }}, 'benign')">FP</button>
+              <button class="btn btn-sm" style="background:rgba(34,197,94,0.1);color:var(--green);border-color:rgba(34,197,94,0.3)"
+                      onclick="reviewAlert({{ alert.id }}, 'covert')">Confirm</button>
+              <input type="text" id="review-desc-{{ alert.id }}"
+                     style="width:160px;font-size:0.72rem;background:var(--surface-3);border:1px solid var(--border);
+                            border-radius:2px;padding:0.2rem 0.4rem;color:var(--text)"
+                     placeholder="label (optional)">
+            </div>
+            {% else %}
+            <div style="display:flex;gap:0.5rem;align-items:center">
+              <span style="color:var(--muted);font-size:0.72rem">{{ alert.reviewed_at[:19] if alert.reviewed_at else '' }}</span>
+              <button class="btn btn-sm btn-ghost" onclick="unreviewAlert({{ alert.id }})">Undo</button>
+            </div>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Full feature vector -->
+<div class="card">
+  <div class="card-header">Latest Feature Vector</div>
+  <div class="card-body" style="padding:0">
+    <table class="tbl">
+      <thead>
+        <tr><th>Feature</th><th>Value</th></tr>
+      </thead>
+      <tbody>
+        {% for key, value in latest_features.items() %}
+        <tr>
+          <td style="color:var(--muted)">{{ key }}</td>
+          <td style="font-family:monospace;font-size:0.78rem">{{ "%.6f"|format(value) if value is number else value }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if is_admin %}
+<script>
+(function(){
+'use strict';
+
+function reviewAlert(alertId, verdict) {
+  const url = verdict === 'benign'
+    ? `/alerts/${alertId}/mark-benign`
+    : `/alerts/${alertId}/confirm-covert`;
+  const desc = document.getElementById('review-desc-' + alertId);
+  const body = new FormData();
+  body.append('_ajax', '1');
+  if (desc && desc.value.trim()) body.append('description', desc.value.trim());
+  fetch(url, { method: 'POST', body })
+    .then(r => r.json())
+    .then(data => {
+      if (typeof showToast === 'function') showToast(data.msg, data.ok ? 'success' : 'warning');
+      if (data.ok) {
+        const cell = document.getElementById('flow-review-' + alertId);
+        if (cell) cell.innerHTML = data.review_label === 0
+          ? '<span class="review-fp">False Positive</span>'
+          : '<span class="review-tp">Confirmed Covert</span>';
+        const act = document.getElementById('flow-actions-' + alertId);
+        if (act) act.innerHTML = `<div style="display:flex;gap:.5rem;align-items:center">
+          <span style="color:var(--muted);font-size:.72rem">just now</span>
+          <button class="btn btn-sm btn-ghost" onclick="unreviewAlert(${alertId})">Undo</button>
+        </div>`;
+        const row = cell?.closest('tr');
+        if (row) {
+          row.classList.remove('row-fp','row-tp');
+          row.classList.add(data.review_label === 0 ? 'row-fp' : 'row-tp');
+        }
+      }
+    })
+    .catch(() => { if (typeof showToast === 'function') showToast('Request failed.', 'warning'); });
+}
+
+function unreviewAlert(alertId) {
+  const body = new FormData();
+  body.append('_ajax', '1');
+  fetch(`/alerts/${alertId}/unreview`, { method: 'POST', body })
+    .then(r => r.json())
+    .then(data => {
+      if (typeof showToast === 'function') showToast(data.msg, data.ok ? 'success' : 'warning');
+      if (data.ok) {
+        const cell = document.getElementById('flow-review-' + alertId);
+        if (cell) cell.innerHTML = '<span style="color:var(--muted);font-size:.75rem">—</span>';
+        const act = document.getElementById('flow-actions-' + alertId);
+        if (act) act.innerHTML = `<div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-sm" style="background:rgba(239,68,68,0.12);color:var(--red);border-color:rgba(239,68,68,0.3)"
+                  onclick="reviewAlert(${alertId},'benign')">FP</button>
+          <button class="btn btn-sm" style="background:rgba(34,197,94,0.1);color:var(--green);border-color:rgba(34,197,94,0.3)"
+                  onclick="reviewAlert(${alertId},'covert')">Confirm</button>
+          <input type="text" id="review-desc-${alertId}"
+                 style="width:160px;font-size:.72rem;background:var(--surface-3);border:1px solid var(--border);
+                        border-radius:2px;padding:.2rem .4rem;color:var(--text)"
+                 placeholder="label (optional)">
+        </div>`;
+        const row = cell?.closest('tr');
+        if (row) row.classList.remove('row-fp','row-tp');
+      }
+    })
+    .catch(() => { if (typeof showToast === 'function') showToast('Request failed.', 'warning'); });
+}
+
+window.reviewAlert   = reviewAlert;
+window.unreviewAlert = unreviewAlert;
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,805 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Live Feed{% endblock %}
+
+{% block content %}
+<!-- Stats row -->
+<div class="row g-3 mb-4">
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">Total</div>
+      <div class="metric-value" id="stat-total">{{ total_alerts }}</div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">Pending</div>
+      <div class="metric-value" id="stat-pending"
+           style="color:{% if pending_review > 0 %}var(--amber){% else %}var(--green){% endif %}">
+        {{ pending_review }}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">L1</div>
+      <div class="metric-value" id="stat-l1">{{ layer_counts.get(1, 0) }}</div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">L2</div>
+      <div class="metric-value" id="stat-l2">{{ layer_counts.get(2, 0) }}</div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">L3</div>
+      <div class="metric-value" id="stat-l3">{{ layer_counts.get(3, 0) }}</div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">L4</div>
+      <div class="metric-value" id="stat-l4">{{ layer_counts.get(4, 0) }}</div>
+    </div>
+  </div>
+  <div class="col-md-2 col-sm-4">
+    <div class="card metric-card">
+      <div class="metric-label">Detection</div>
+      <div id="det-status-badge" style="margin-top:0.5rem;font-size:0.82rem">
+        <span class="det-dot det-dot-stopped"></span>
+        <span id="det-status-text" style="color:var(--muted)">—</span>
+      </div>
+      {% if is_admin %}
+      <div style="margin-top:0.5rem">
+        <a href="{{ url_for('admin.detection') }}" style="font-size:0.72rem;color:var(--muted)">manage</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Detections -->
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <div>
+      Detections
+      <span style="color:var(--muted);margin-left:0.5rem;font-size:0.72rem">grouped flows</span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <button id="notif-btn" onclick="toggleNotifications()"
+              class="btn-undo" title="Browser notifications" style="font-size:0.82rem">bell</button>
+      <span class="flow-chip">L2-backed only</span>
+    </div>
+  </div>
+  <div class="card-body p-0">
+    <div id="detections-container">
+      {% if detections %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0" id="detections-table">
+          <thead>
+            <tr>
+              <th>Target</th>
+              <th>Flow ID</th>
+              <th style="width:10rem">Verdict</th>
+              <th style="width:10rem">Layers</th>
+              <th style="width:8rem">L2 Says</th>
+              <th style="width:6rem">Hits</th>
+              <th style="width:11rem">Latest</th>
+              <th style="width:5rem">Review</th>
+              <th style="width:7rem"></th>
+            </tr>
+          </thead>
+          <tbody id="detections-body">
+            {% for det in detections %}
+            <tr>
+              <td>
+                {% if det.hostname_a or det.hostname_b %}
+                <div class="hostname-label" style="font-size:0.82rem">
+                  {% if det.hostname_a %}<span>{{ det.hostname_a }}</span>{% endif %}
+                  {% if det.hostname_b and det.hostname_b != det.hostname_a %}
+                    {% if det.hostname_a %}<span style="color:var(--muted);margin:0 0.2rem">↔</span>{% endif %}
+                    <span>{{ det.hostname_b }}</span>
+                  {% endif %}
+                </div>
+                {% if det.service_port %}
+                <div style="font-size:0.72rem;color:var(--muted)">port {{ det.service_port }}</div>
+                {% endif %}
+                {% else %}
+                <div style="font-size:0.75rem;color:var(--muted);font-family:monospace">
+                  {{ det.flow_id[:40] }}{% if det.flow_id|length > 40 %}…{% endif %}
+                </div>
+                {% endif %}
+              </td>
+              <td style="max-width:180px">
+                <div style="font-size:0.72rem;color:var(--muted);font-family:monospace;word-break:break-all">
+                  {{ det.flow_id }}
+                </div>
+              </td>
+              <td>
+                <span class="flow-chip"
+                      style="color:{% if det.verdict == 'multi-layer' %}var(--red){% elif det.verdict == 'l2' %}var(--amber){% else %}var(--text-2){% endif %}">
+                  {{ det.verdict }}
+                </span>
+              </td>
+              <td>
+                {% for layer in det.layers %}
+                  {% if layer == 1 %}<span class="badge badge-layer1">L1</span>
+                  {% elif layer == 2 %}<span class="badge badge-layer2">L2</span>
+                  {% else %}<span class="badge badge-layer3">L{{ layer }}</span>{% endif %}
+                {% endfor %}
+              </td>
+              <td>
+                {% if det.max_l2_score is not none %}
+                <span class="{{ 'confidence-high' if det.l2_support else 'confidence-low' }}">
+                  {{ "%.3f"|format(det.max_l2_score) }}
+                </span>
+                {% else %}
+                <span style="color:var(--muted);font-size:0.78rem">—</span>
+                {% endif %}
+              </td>
+              <td style="color:var(--muted)">{{ det.alert_count }}</td>
+              <td style="color:var(--muted);font-family:monospace;font-size:0.78rem">{{ det.latest_timestamp }}</td>
+              <td>
+                {% if det.review_label == 0 %}
+                  <span class="review-verdict-fp" style="font-size:0.78rem">FP</span>
+                {% elif det.review_label == 1 %}
+                  <span class="review-verdict-tp" style="font-size:0.78rem">TP</span>
+                {% else %}
+                  <span style="color:var(--muted);font-size:0.78rem">—</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                <a href="{{ url_for('flow_detail', flow_id=det.flow_id) }}"
+                   class="btn btn-outline-secondary btn-sm">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div id="detections-empty-msg" style="text-align:center;color:var(--muted);padding:2rem">
+        No grouped detections yet. Raw alerts may still be accumulating below.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Not Sure -->
+<div class="card mt-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <div>
+      Not Sure
+      <span style="color:var(--muted);margin-left:0.5rem;font-size:0.72rem">rules fired, L2 did not support</span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <span class="flow-chip">L1/L3 dispute bucket</span>
+    </div>
+  </div>
+  <div class="card-body p-0">
+    <div id="unsure-container">
+      {% if unsure %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0" id="unsure-table">
+          <thead>
+            <tr>
+              <th>Target</th>
+              <th>Flow ID</th>
+              <th style="width:10rem">Verdict</th>
+              <th style="width:10rem">Layers</th>
+              <th style="width:8rem">L2 Says</th>
+              <th style="width:6rem">Hits</th>
+              <th style="width:11rem">Latest</th>
+              <th style="width:5rem">Review</th>
+              <th style="width:7rem"></th>
+            </tr>
+          </thead>
+          <tbody id="unsure-body">
+            {% for det in unsure %}
+            <tr>
+              <td>
+                {% if det.hostname_a or det.hostname_b %}
+                <div class="hostname-label" style="font-size:0.82rem">
+                  {% if det.hostname_a %}<span>{{ det.hostname_a }}</span>{% endif %}
+                  {% if det.hostname_b and det.hostname_b != det.hostname_a %}
+                    {% if det.hostname_a %}<span style="color:var(--muted);margin:0 0.2rem">↔</span>{% endif %}
+                    <span>{{ det.hostname_b }}</span>
+                  {% endif %}
+                </div>
+                {% if det.service_port %}
+                <div style="font-size:0.72rem;color:var(--muted)">port {{ det.service_port }}</div>
+                {% endif %}
+                {% else %}
+                <div style="font-size:0.75rem;color:var(--muted);font-family:monospace">
+                  {{ det.flow_id[:40] }}{% if det.flow_id|length > 40 %}…{% endif %}
+                </div>
+                {% endif %}
+              </td>
+              <td style="max-width:180px">
+                <div style="font-size:0.72rem;color:var(--muted);font-family:monospace;word-break:break-all">
+                  {{ det.flow_id }}
+                </div>
+              </td>
+              <td><span class="flow-chip" style="color:var(--text-2)">{{ det.verdict }}</span></td>
+              <td>
+                {% for layer in det.layers %}
+                  {% if layer == 1 %}<span class="badge badge-layer1">L1</span>
+                  {% elif layer == 2 %}<span class="badge badge-layer2">L2</span>
+                  {% else %}<span class="badge badge-layer3">L{{ layer }}</span>{% endif %}
+                {% endfor %}
+              </td>
+              <td>
+                {% if det.max_l2_score is not none %}
+                <span class="confidence-low">{{ "%.3f"|format(det.max_l2_score) }}</span>
+                {% else %}
+                <span style="color:var(--muted);font-size:0.78rem">—</span>
+                {% endif %}
+              </td>
+              <td style="color:var(--muted)">{{ det.alert_count }}</td>
+              <td style="color:var(--muted);font-family:monospace;font-size:0.78rem">{{ det.latest_timestamp }}</td>
+              <td>
+                {% if det.review_label == 0 %}
+                  <span class="review-verdict-fp" style="font-size:0.78rem">FP</span>
+                {% elif det.review_label == 1 %}
+                  <span class="review-verdict-tp" style="font-size:0.78rem">TP</span>
+                {% else %}
+                  <span style="color:var(--muted);font-size:0.78rem">—</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                <a href="{{ url_for('flow_detail', flow_id=det.flow_id) }}"
+                   class="btn btn-outline-secondary btn-sm">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div id="unsure-empty-msg" style="text-align:center;color:var(--muted);padding:2rem">
+        No disputed flows right now.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Alert feed -->
+<div class="card mt-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <div>
+      Raw Alert Feed
+      <span style="color:var(--muted);margin-left:0.5rem;font-size:0.72rem" id="poll-label">polling</span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <span id="new-badge" class="flow-chip" style="color:var(--amber);border-color:var(--amber);display:none">NEW</span>
+      {% if is_admin %}
+      <button id="mark-visible-fp-btn" onclick="markVisibleFalsePositives()"
+              class="btn-undo" title="Mark visible unresolved raw alerts as false positives" style="font-size:0.82rem">
+        mark visible fp
+      </button>
+      {% endif %}
+      <span class="flow-chip">last 50</span>
+    </div>
+  </div>
+  <div class="card-body p-0">
+    <div id="feed-container">
+      {% if alerts %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0" id="feed-table">
+          <thead>
+            <tr>
+              <th style="width:3rem">#</th>
+              <th>Target</th>
+              <th>Flow ID</th>
+              <th style="width:5.5rem">Layer</th>
+              <th style="width:8rem">L2 Says</th>
+              <th style="width:11rem">Time</th>
+              <th style="width:5rem">Review</th>
+              <th style="width:7rem"></th>
+            </tr>
+          </thead>
+          <tbody id="feed-body">
+            {% for alert in alerts %}
+            <tr id="row-{{ alert.id }}"
+                class="{% if alert.review_label == 0 %}table-benign-fp{% elif alert.review_label == 1 %}table-covert-tp{% endif %}">
+              <td style="color:var(--muted)">{{ alert.id }}</td>
+              <td>
+                {% set ha = alert.hostname_a %}
+                {% set hb = alert.hostname_b %}
+                {% if ha or hb %}
+                <div class="hostname-label" style="font-size:0.82rem">
+                  {% if ha and ha != alert.peer_a_ip %}<span title="{{ alert.peer_a_ip }}">{{ ha }}</span>
+                  {% elif alert.peer_a_ip %}<span>{{ alert.peer_a_ip }}</span>{% endif %}
+                  {% if hb and hb != ha %}
+                    {% if ha %}<span style="color:var(--muted);margin:0 0.2rem">↔</span>{% endif %}
+                    {% if hb != alert.peer_b_ip %}<span title="{{ alert.peer_b_ip }}">{{ hb }}</span>
+                    {% elif alert.peer_b_ip %}<span>{{ alert.peer_b_ip }}</span>{% endif %}
+                  {% endif %}
+                </div>
+                {% if alert.service_port %}
+                <div style="font-size:0.72rem;color:var(--muted)">port {{ alert.service_port }}</div>
+                {% endif %}
+                {% else %}
+                <div style="font-size:0.75rem;color:var(--muted);font-family:monospace">
+                  {{ alert.flow_id[:40] }}{% if alert.flow_id|length > 40 %}…{% endif %}
+                </div>
+                {% endif %}
+              </td>
+              <td style="max-width:180px">
+                <div style="font-size:0.72rem;color:var(--muted);font-family:monospace;word-break:break-all">
+                  {{ alert.flow_id }}
+                </div>
+              </td>
+              <td>
+                {% if alert.layer == 1 %}<span class="badge badge-layer1">L1</span>
+                {% elif alert.layer == 2 %}<span class="badge badge-layer2">L2</span>
+                {% else %}<span class="badge badge-layer3">L{{ alert.layer }}</span>{% endif %}
+              </td>
+              <td>
+                {% if alert.l2_score is not none %}
+                <span class="{{ 'confidence-high' if alert.l2_support else 'confidence-low' }}">
+                  {{ "%.3f"|format(alert.l2_score) }}
+                </span>
+                {% else %}
+                <span style="color:var(--muted);font-size:0.78rem">n/a</span>
+                {% endif %}
+              </td>
+              <td style="color:var(--muted);font-family:monospace;font-size:0.78rem">
+                {{ alert.timestamp[:19] }}
+              </td>
+              <td id="review-{{ alert.id }}">
+                {% if alert.review_label == 0 %}
+                  <span class="review-verdict-fp" style="font-size:0.78rem">FP</span>
+                {% elif alert.review_label == 1 %}
+                  <span class="review-verdict-tp" style="font-size:0.78rem">TP</span>
+                {% else %}
+                  {% if is_admin %}
+                  <div class="d-flex gap-1">
+                    <button class="btn-review-fp" onclick="reviewAlert({{ alert.id }}, 'benign')">FP</button>
+                    <button class="btn-review-tp" onclick="reviewAlert({{ alert.id }}, 'covert')">TP</button>
+                  </div>
+                  {% else %}
+                  <span style="color:var(--muted);font-size:0.78rem">—</span>
+                  {% endif %}
+                {% endif %}
+              </td>
+              <td class="text-end">
+                {% if alert.review_label is not none and is_admin %}
+                <button class="btn-undo me-1" onclick="unreviewAlert({{ alert.id }})">undo</button>
+                {% endif %}
+                <a href="{{ url_for('flow_detail', flow_id=alert.flow_id) }}"
+                   class="btn btn-outline-secondary btn-sm">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div id="empty-msg" style="text-align:center;color:var(--muted);padding:3rem">
+        No alerts yet. Waiting for pipeline data.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="review-toast"
+     style="position:fixed;bottom:1.5rem;right:1.5rem;z-index:9999;display:none;min-width:260px">
+  <div class="alert mb-0" id="review-toast-inner" role="alert"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const IS_ADMIN = {{ 'true' if is_admin else 'false' }};
+  let latestId = {{ alerts[0].id if alerts else 0 }};
+  let latestDetectionId = {{ detections[0].latest_alert_id if detections else 0 }};
+  let currentFeedAlerts = [];
+
+  // ---- Detection status polling ----
+  function pollDetection() {
+    fetch('/api/detection/status')
+      .then(r => r.json())
+      .then(d => {
+        const badge = document.getElementById('det-status-badge');
+        const text = document.getElementById('det-status-text');
+        if (!badge || !text) return;
+        const dot = badge.querySelector('.det-dot');
+        dot.className = 'det-dot det-dot-' + d.status;
+        if (d.status === 'running') {
+          text.textContent = d.interface || 'running';
+          text.style.color = 'var(--green)';
+        } else if (d.status === 'error') {
+          text.textContent = 'error';
+          text.style.color = 'var(--red)';
+        } else {
+          text.textContent = 'stopped';
+          text.style.color = 'var(--muted)';
+        }
+      })
+      .catch(() => {});
+  }
+  pollDetection();
+  setInterval(pollDetection, 10000);
+
+  // ---- Feed polling ----
+  function buildReviewHtml(a) {
+    if (!IS_ADMIN) {
+      if (a.review_label === 0) return '<span class="review-verdict-fp" style="font-size:.78rem">FP</span>';
+      if (a.review_label === 1) return '<span class="review-verdict-tp" style="font-size:.78rem">TP</span>';
+      return '<span style="color:var(--muted);font-size:.78rem">—</span>';
+    }
+    if (a.review_label === 0) return '<span class="review-verdict-fp" style="font-size:.78rem">FP</span>';
+    if (a.review_label === 1) return '<span class="review-verdict-tp" style="font-size:.78rem">TP</span>';
+    return `<div class="d-flex gap-1">
+      <button class="btn-review-fp" onclick="reviewAlert(${a.id},'benign')">FP</button>
+      <button class="btn-review-tp" onclick="reviewAlert(${a.id},'covert')">TP</button>
+    </div>`;
+  }
+
+  function buildActionsHtml(a) {
+    const flowUrl = '/flows/' + encodeURIComponent(a.flow_id).replace(/%2F/g, '/');
+    const undo = (IS_ADMIN && a.review_label !== null)
+      ? `<button class="btn-undo me-1" onclick="unreviewAlert(${a.id})">undo</button>`
+      : '';
+    return `${undo}<a href="${flowUrl}" class="btn btn-outline-secondary btn-sm">Open</a>`;
+  }
+
+  function buildRow(a) {
+    const layerHtml = a.layer === 1
+      ? '<span class="badge badge-layer1">L1</span>'
+      : a.layer === 2
+        ? '<span class="badge badge-layer2">L2</span>'
+        : `<span class="badge badge-layer3">L${a.layer}</span>`;
+
+    const confHtml = a.l2_score !== null && a.l2_score !== undefined
+      ? `<span class="${a.l2_support ? 'confidence-high' : 'confidence-low'}">${Number(a.l2_score).toFixed(3)}</span>`
+      : '<span style="color:var(--muted);font-size:.78rem">n/a</span>';
+
+    const haDisplay = (a.hostname_a && a.hostname_a !== a.peer_a_ip)
+      ? `<span title="${a.peer_a_ip}">${a.hostname_a}</span>`
+      : a.peer_a_ip ? `<span>${a.peer_a_ip}</span>` : '';
+    const hbDisplay = (a.hostname_b && a.hostname_b !== a.hostname_a)
+      ? ((a.hostname_b !== a.peer_b_ip)
+          ? `<span title="${a.peer_b_ip}">${a.hostname_b}</span>`
+          : `<span>${a.peer_b_ip}</span>`)
+      : '';
+    const targetHtml = (a.hostname_a || a.hostname_b)
+      ? `<div class="hostname-label" style="font-size:.82rem">${haDisplay}${hbDisplay ? '<span style="color:var(--muted);margin:0 .2rem">↔</span>' + hbDisplay : ''}</div>${a.service_port ? `<div style="font-size:.72rem;color:var(--muted)">port ${a.service_port}</div>` : ''}`
+      : `<div style="font-size:.75rem;color:var(--muted);font-family:monospace">${a.flow_id.slice(0, 40)}${a.flow_id.length > 40 ? '…' : ''}</div>`;
+
+    const rowClass = a.review_label === 0 ? 'table-benign-fp' : a.review_label === 1 ? 'table-covert-tp' : '';
+
+    return `<tr id="row-${a.id}" class="${rowClass}">
+      <td style="color:var(--muted)">${a.id}</td>
+      <td>${targetHtml}</td>
+      <td style="max-width:180px"><div style="font-size:.72rem;color:var(--muted);font-family:monospace;word-break:break-all">${a.flow_id}</div></td>
+      <td>${layerHtml}</td>
+      <td>${confHtml}</td>
+      <td style="color:var(--muted);font-family:monospace;font-size:.78rem">${a.timestamp}</td>
+      <td id="review-${a.id}">${buildReviewHtml(a)}</td>
+      <td class="text-end">${buildActionsHtml(a)}</td>
+    </tr>`;
+  }
+
+  function buildDetectionRow(d) {
+    const flowUrl = '/flows/' + encodeURIComponent(d.flow_id).replace(/%2F/g, '/');
+    const layerHtml = d.layers.map(layer => {
+      if (layer === 1) return '<span class="badge badge-layer1">L1</span>';
+      if (layer === 2) return '<span class="badge badge-layer2">L2</span>';
+      if (layer === 4) return '<span class="badge badge-layer4">L4</span>';
+      return `<span class="badge badge-layer3">L${layer}</span>`;
+    }).join(' ');
+    const verdictColor = d.verdict === 'multi-layer'
+      ? 'var(--red)'
+      : d.verdict === 'l2'
+        ? 'var(--amber)'
+        : 'var(--text-2)';
+    const confHtml = d.max_l2_score !== null
+      ? `<span class="${d.l2_support ? 'confidence-high' : 'confidence-low'}">${Number(d.max_l2_score).toFixed(3)}</span>`
+      : '<span style="color:var(--muted);font-size:.78rem">—</span>';
+    const reviewHtml = d.review_label === 0
+      ? '<span class="review-verdict-fp" style="font-size:.78rem">FP</span>'
+      : d.review_label === 1
+        ? '<span class="review-verdict-tp" style="font-size:.78rem">TP</span>'
+        : '<span style="color:var(--muted);font-size:.78rem">—</span>';
+    const targetHtml = (d.hostname_a || d.hostname_b)
+      ? `<div class="hostname-label" style="font-size:.82rem">${d.hostname_a || ''}${d.hostname_b && d.hostname_b !== d.hostname_a ? `${d.hostname_a ? '<span style="color:var(--muted);margin:0 .2rem">↔</span>' : ''}${d.hostname_b}` : ''}</div>${d.service_port ? `<div style="font-size:.72rem;color:var(--muted)">port ${d.service_port}</div>` : ''}`
+      : `<div style="font-size:.75rem;color:var(--muted);font-family:monospace">${d.flow_id.slice(0, 40)}${d.flow_id.length > 40 ? '…' : ''}</div>`;
+
+    return `<tr>
+      <td>${targetHtml}</td>
+      <td style="max-width:180px"><div style="font-size:.72rem;color:var(--muted);font-family:monospace;word-break:break-all">${d.flow_id}</div></td>
+      <td><span class="flow-chip" style="color:${verdictColor}">${d.verdict}</span></td>
+      <td>${layerHtml}</td>
+      <td>${confHtml}</td>
+      <td style="color:var(--muted)">${d.alert_count}</td>
+      <td style="color:var(--muted);font-family:monospace;font-size:.78rem">${d.latest_timestamp}</td>
+      <td>${reviewHtml}</td>
+      <td class="text-end"><a href="${flowUrl}" class="btn btn-outline-secondary btn-sm">Open</a></td>
+    </tr>`;
+  }
+
+  function renderDetections(detections) {
+    const container = document.getElementById('detections-container');
+    if (!container) return;
+
+    if (!detections || detections.length === 0) {
+      container.innerHTML = '<div id="detections-empty-msg" style="text-align:center;color:var(--muted);padding:2rem">No grouped detections yet. Raw alerts may still be accumulating below.</div>';
+      return;
+    }
+
+    const rows = detections.map(buildDetectionRow).join('');
+    container.innerHTML = `<div class="table-responsive"><table class="table table-hover mb-0" id="detections-table"><thead><tr><th>Target</th><th>Flow ID</th><th style="width:10rem">Verdict</th><th style="width:10rem">Layers</th><th style="width:8rem">L2 Says</th><th style="width:6rem">Hits</th><th style="width:11rem">Latest</th><th style="width:5rem">Review</th><th style="width:7rem"></th></tr></thead><tbody id="detections-body">${rows}</tbody></table></div>`;
+  }
+
+  function buildUnsureRow(d) {
+    const flowUrl = '/flows/' + encodeURIComponent(d.flow_id).replace(/%2F/g, '/');
+    const layerHtml = d.layers.map(layer => {
+      if (layer === 1) return '<span class="badge badge-layer1">L1</span>';
+      if (layer === 2) return '<span class="badge badge-layer2">L2</span>';
+      if (layer === 4) return '<span class="badge badge-layer4">L4</span>';
+      return `<span class="badge badge-layer3">L${layer}</span>`;
+    }).join(' ');
+    const l2Html = d.max_l2_score !== null
+      ? `<span class="confidence-low">${Number(d.max_l2_score).toFixed(3)}</span>`
+      : '<span style="color:var(--muted);font-size:.78rem">—</span>';
+    const reviewHtml = d.review_label === 0
+      ? '<span class="review-verdict-fp" style="font-size:.78rem">FP</span>'
+      : d.review_label === 1
+        ? '<span class="review-verdict-tp" style="font-size:.78rem">TP</span>'
+        : '<span style="color:var(--muted);font-size:.78rem">—</span>';
+    const targetHtml = (d.hostname_a || d.hostname_b)
+      ? `<div class="hostname-label" style="font-size:.82rem">${d.hostname_a || ''}${d.hostname_b && d.hostname_b !== d.hostname_a ? `${d.hostname_a ? '<span style="color:var(--muted);margin:0 .2rem">↔</span>' : ''}${d.hostname_b}` : ''}</div>${d.service_port ? `<div style="font-size:.72rem;color:var(--muted)">port ${d.service_port}</div>` : ''}`
+      : `<div style="font-size:.75rem;color:var(--muted);font-family:monospace">${d.flow_id.slice(0, 40)}${d.flow_id.length > 40 ? '…' : ''}</div>`;
+
+    return `<tr>
+      <td>${targetHtml}</td>
+      <td style="max-width:180px"><div style="font-size:.72rem;color:var(--muted);font-family:monospace;word-break:break-all">${d.flow_id}</div></td>
+      <td><span class="flow-chip" style="color:var(--text-2)">${d.verdict}</span></td>
+      <td>${layerHtml}</td>
+      <td>${l2Html}</td>
+      <td style="color:var(--muted)">${d.alert_count}</td>
+      <td style="color:var(--muted);font-family:monospace;font-size:.78rem">${d.latest_timestamp}</td>
+      <td>${reviewHtml}</td>
+      <td class="text-end"><a href="${flowUrl}" class="btn btn-outline-secondary btn-sm">Open</a></td>
+    </tr>`;
+  }
+
+  function renderUnsure(items) {
+    const container = document.getElementById('unsure-container');
+    if (!container) return;
+    if (!items || items.length === 0) {
+      container.innerHTML = '<div id="unsure-empty-msg" style="text-align:center;color:var(--muted);padding:2rem">No disputed flows right now.</div>';
+      return;
+    }
+    const rows = items.map(buildUnsureRow).join('');
+    container.innerHTML = `<div class="table-responsive"><table class="table table-hover mb-0" id="unsure-table"><thead><tr><th>Target</th><th>Flow ID</th><th style="width:10rem">Verdict</th><th style="width:10rem">Layers</th><th style="width:8rem">L2 Says</th><th style="width:6rem">Hits</th><th style="width:11rem">Latest</th><th style="width:5rem">Review</th><th style="width:7rem"></th></tr></thead><tbody id="unsure-body">${rows}</tbody></table></div>`;
+  }
+
+  function pollDetections() {
+    fetch('/api/detections')
+      .then(r => r.json())
+      .then(data => {
+        const detections = data.detections || [];
+        renderDetections(detections);
+        renderUnsure(data.unsure || []);
+
+        if (detections.length === 0) return;
+        const newestDetectionId = detections[0].latest_alert_id || 0;
+        if (newestDetectionId > latestDetectionId) {
+          const newDetections = detections.filter(d => (d.latest_alert_id || 0) > latestDetectionId);
+          latestDetectionId = newestDetectionId;
+          notifyNewDetections(newDetections);
+        }
+      })
+      .catch(() => {});
+  }
+
+  function poll() {
+    fetch('/api/feed')
+      .then(r => r.json())
+      .then(data => {
+        currentFeedAlerts = data.alerts || [];
+        document.getElementById('stat-total').textContent = data.total;
+        document.getElementById('stat-pending').textContent = data.pending_review;
+        if (data.layer_counts) {
+          for (const [layer, cnt] of Object.entries(data.layer_counts)) {
+            const el = document.getElementById('stat-l' + layer);
+            if (el) el.textContent = cnt;
+          }
+        }
+
+        const pollLbl = document.getElementById('poll-label');
+        if (pollLbl) pollLbl.textContent = '● live';
+
+        if (data.alerts.length === 0) return;
+
+        const newestId = data.alerts[0].id;
+
+        if (newestId > latestId) {
+          latestId = newestId;
+          const nb = document.getElementById('new-badge');
+          if (nb) { nb.style.display = ''; setTimeout(() => { nb.style.display = 'none'; }, 4000); }
+        }
+
+        // Rebuild table if needed
+        let tbody = document.getElementById('feed-body');
+        if (!tbody) {
+          const container = document.getElementById('feed-container');
+          container.innerHTML = `<div class="table-responsive"><table class="table table-hover mb-0" id="feed-table"><thead><tr><th style="width:3rem">#</th><th>Target</th><th>Flow ID</th><th style="width:5.5rem">Layer</th><th style="width:8rem">L2 Says</th><th style="width:11rem">Time</th><th style="width:5rem">Review</th><th style="width:7rem"></th></tr></thead><tbody id="feed-body"></tbody></table></div>`;
+          tbody = document.getElementById('feed-body');
+        }
+
+        const existing = new Set([...tbody.querySelectorAll('tr')].map(r => r.id));
+        let html = '';
+        for (const a of data.alerts) {
+          if (!existing.has('row-' + a.id)) html += buildRow(a);
+        }
+        if (html) tbody.insertAdjacentHTML('afterbegin', html);
+
+        // Remove stale rows
+        const ids = new Set(data.alerts.map(a => 'row-' + a.id));
+        [...tbody.querySelectorAll('tr')].forEach(r => { if (!ids.has(r.id)) r.remove(); });
+
+        // Update review cells + row classes
+        for (const a of data.alerts) {
+          const cell = document.getElementById('review-' + a.id);
+          if (!cell) continue;
+          cell.innerHTML = buildReviewHtml(a);
+          const row = document.getElementById('row-' + a.id);
+          if (row) {
+            row.classList.remove('table-benign-fp', 'table-covert-tp');
+            if (a.review_label === 0) row.classList.add('table-benign-fp');
+            else if (a.review_label === 1) row.classList.add('table-covert-tp');
+          }
+          // Also update actions cell
+          const lastCell = row ? row.querySelector('td:last-child') : null;
+          if (lastCell) lastCell.innerHTML = buildActionsHtml(a);
+        }
+      })
+      .catch(() => {
+        const lbl = document.getElementById('poll-label');
+        if (lbl) lbl.textContent = 'reconnecting…';
+      })
+      .finally(() => setTimeout(poll, 3000));
+  }
+
+  pollDetections();
+  setInterval(pollDetections, 5000);
+  setTimeout(poll, 3000);
+
+  // ---- Notifications ----
+  let notifGranted = Notification.permission === 'granted';
+  let notifEnabled = localStorage.getItem('he_notifications_enabled') === '1';
+
+  function refreshNotifButton() {
+    const btn = document.getElementById('notif-btn');
+    if (!btn) return;
+    btn.textContent = notifEnabled ? 'bell on' : 'bell off';
+  }
+  refreshNotifButton();
+
+  window.toggleNotifications = function() {
+    if (notifEnabled) {
+      notifEnabled = false;
+      localStorage.setItem('he_notifications_enabled', '0');
+      refreshNotifButton();
+      return;
+    }
+
+    if (Notification.permission === 'granted') {
+      notifGranted = true;
+      notifEnabled = true;
+      localStorage.setItem('he_notifications_enabled', '1');
+      refreshNotifButton();
+      return;
+    }
+
+    Notification.requestPermission().then(p => {
+      notifGranted = p === 'granted';
+      notifEnabled = notifGranted;
+      localStorage.setItem('he_notifications_enabled', notifEnabled ? '1' : '0');
+      refreshNotifButton();
+    });
+  };
+
+  function notifyNewDetections(newDetections) {
+    if (!notifGranted || !notifEnabled) return;
+    if (newDetections.length === 1) {
+      const d = newDetections[0];
+      const host = d.hostname_a || d.peer_a_ip || d.flow_id.slice(0, 40);
+      const score = d.max_l2_score !== null && d.max_l2_score !== undefined
+        ? ` — l2 ${Number(d.max_l2_score).toFixed(3)}`
+        : '';
+      new Notification('HumanEntropy — New Detection', {
+        body: `${d.verdict}${score}\n${host}`,
+        tag: 'detection-' + (d.latest_alert_id || d.flow_id),
+      });
+    } else {
+      new Notification('HumanEntropy — New Detections', {
+        body: `${newDetections.length} new detections promoted`,
+        tag: 'detection-batch',
+      });
+    }
+  }
+
+  // ---- Review actions ----
+  function showToast(msg, ok) {
+    const toast = document.getElementById('review-toast');
+    const inner = document.getElementById('review-toast-inner');
+    if (!toast || !inner) return;
+    inner.className = 'alert mb-0 ' + (ok ? 'alert-success' : 'alert-warning');
+    inner.textContent = msg;
+    toast.style.display = 'block';
+    setTimeout(() => { toast.style.display = 'none'; }, 3500);
+  }
+
+  window.reviewAlert = function(alertId, verdict) {
+    const url = verdict === 'benign'
+      ? `/alerts/${alertId}/mark-benign`
+      : `/alerts/${alertId}/confirm-covert`;
+    const body = new FormData();
+    body.append('_ajax', '1');
+    return fetch(url, { method: 'POST', body })
+      .then(r => r.json())
+      .then(data => {
+        showToast(data.msg, data.ok);
+        return !!data.ok;
+      })
+      .catch(() => {
+        showToast('Request failed.', false);
+        return false;
+      });
+  };
+
+  window.unreviewAlert = function(alertId) {
+    const body = new FormData();
+    body.append('_ajax', '1');
+    fetch(`/alerts/${alertId}/unreview`, { method: 'POST', body })
+      .then(r => r.json())
+      .then(data => { showToast(data.msg, data.ok); })
+      .catch(() => { showToast('Request failed.', false); });
+  };
+
+  window.markVisibleFalsePositives = async function() {
+    if (!IS_ADMIN) return;
+    const pending = currentFeedAlerts.filter(a => a.review_label === null);
+    if (pending.length === 0) {
+      showToast('No visible unresolved raw alerts to mark.', false);
+      return;
+    }
+    if (!window.confirm(`Mark ${pending.length} visible raw alerts as false positives?`)) {
+      return;
+    }
+
+    const btn = document.getElementById('mark-visible-fp-btn');
+    if (btn) {
+      btn.setAttribute('disabled', 'disabled');
+      btn.textContent = 'marking...';
+    }
+
+    let okCount = 0;
+    for (const alert of pending) {
+      const ok = await window.reviewAlert(alert.id, 'benign');
+      if (ok) okCount += 1;
+    }
+
+    if (btn) {
+      btn.removeAttribute('disabled');
+      btn.textContent = 'mark visible fp';
+    }
+
+    showToast(`Marked ${okCount}/${pending.length} visible alerts as false positives.`, okCount === pending.length);
+    poll();
+    pollDetections();
+  };
+})();
+</script>
+{% endblock %}

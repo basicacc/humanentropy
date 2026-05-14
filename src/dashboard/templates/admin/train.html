@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Train{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Modeling</div>
+    <h2 class="mb-0" style="font-size:1.3rem;color:var(--white)">Train Detector</h2>
+    <div style="color:var(--muted);font-size:0.82rem;margin-top:0.3rem">Build a merged dataset and retrain Layer 2.</div>
+  </div>
+  <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-secondary">Back</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="card">
+      <div class="card-header">Training Job</div>
+      <div class="card-body">
+        <form method="post" class="row g-4">
+          <div class="col-12">
+            <div class="metric-label mb-2">Dataset Mix</div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">Synthetic covert samples</label>
+                <input type="number" name="synth_covert" value="8000" min="100" class="form-control">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Synthetic benign samples</label>
+                <input type="number" name="synth_benign" value="12000" min="100" class="form-control">
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="metric-label mb-2">Real Data Sources</div>
+            <div class="card p-3">
+              <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" name="synth_random" id="synthRandom" checked>
+                <label class="form-check-label" for="synthRandom">
+                  Include random-mode synthetic covert samples
+                </label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="include_real_benign" id="realBenign" checked>
+                <label class="form-check-label" for="realBenign">
+                  Include real benign captures and hard negatives when available
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="metric-label mb-2">Hyperparameters</div>
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label">Epochs</label>
+                <input type="number" name="epochs" value="80" min="1" max="500" class="form-control">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label">Learning rate</label>
+                <input type="text" name="lr" value="1e-3" class="form-control">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label">Model Architecture</label>
+                <select name="architecture" class="form-select">
+                  <option value="feedforward" selected>Feedforward (11 features)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Queue Training Job</button>
+            <a href="{{ url_for('admin.jobs') }}" class="btn btn-outline-secondary">Jobs</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="card mb-3">
+      <div class="card-header">Label Status</div>
+      <div class="card-body">
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <div class="metric-label" style="font-size:0.7rem">Hard Negatives (FP)</div>
+            <div style="font-size:1.5rem;font-weight:700;color:var(--green)">{{ hard_neg_count }}</div>
+            <div style="font-size:0.72rem;color:var(--muted)">CSV rows queued for next train</div>
+          </div>
+          <div class="col-6">
+            <div class="metric-label" style="font-size:0.7rem">Confirmed Covert (TP)</div>
+            <div style="font-size:1.5rem;font-weight:700;color:var(--red)">{{ confirmed_cov_count }}</div>
+            <div style="font-size:0.72rem;color:var(--muted)">CSV rows queued for next train</div>
+          </div>
+        </div>
+        <div class="card p-3 mb-3">
+          <div class="metric-label mb-2" style="font-size:0.72rem">Next Training Merge</div>
+          <div style="font-size:0.8rem;color:var(--text-2);line-height:1.7">
+            <div><span style="display:inline-block;min-width:12rem">hard_negatives.csv</span><span style="font-family:monospace">{{ hard_neg_count }}</span> rows</div>
+            <div><span style="display:inline-block;min-width:12rem">confirmed_covert.csv</span><span style="font-family:monospace">{{ confirmed_cov_count }}</span> rows</div>
+            <div><span style="display:inline-block;min-width:12rem">real_benign.csv</span><span style="font-family:monospace">{{ real_benign_count }}</span> rows</div>
+            <div><span style="display:inline-block;min-width:12rem">real_covert.csv</span><span style="font-family:monospace">{{ real_covert_count }}</span> rows</div>
+            <div><span style="display:inline-block;min-width:12rem">overnight_covert.csv</span><span style="font-family:monospace">{{ overnight_covert_count }}</span> rows</div>
+          </div>
+          <div style="font-size:0.72rem;color:var(--muted);margin-top:0.6rem">
+            These are current CSV row counts on disk. When you click Train, the builder merges these files with newly generated synthetic samples.
+          </div>
+        </div>
+        {% if last_train_at %}
+        <div style="color:var(--muted);font-size:0.78rem">
+          Last training: <span style="font-family:monospace">{{ last_train_at }}</span>
+        </div>
+        {% else %}
+        <div style="color:var(--muted);font-size:0.78rem">No training runs completed yet.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Data Sources</div>
+      <div class="card-body">
+        <p style="color:var(--muted);font-size:0.78rem;margin-bottom:0.75rem">
+          Label FP and TP from the live feed or flow detail. Both CSVs are automatically included in the next run.
+        </p>
+        {% for path in [
+          'data/processed/train/real_benign.csv',
+          'data/processed/train/hard_negatives.csv',
+          'data/processed/train/confirmed_covert.csv',
+          'data/processed/train/real_covert.csv',
+          'data/processed/train/overnight_covert.csv',
+          'data/processed/train/train_full.csv',
+        ] %}
+        <div class="flow-chip d-block mb-2 text-start" style="font-family:monospace">{{ path }}</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

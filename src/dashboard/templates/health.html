@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Health{% endblock %}
+
+{% block extra_styles %}
+.psi-bar-wrap { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; font-size:0.78rem; }
+.psi-bar-label { width:130px; color:var(--text-2); font-size:0.72rem; flex-shrink:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.psi-bar-track { flex:1; height:8px; background:var(--surface-3); border-radius:4px; overflow:hidden; }
+.psi-bar-fill  { height:100%; border-radius:4px; transition:width 0.3s; }
+.psi-val { font-size:0.72rem; color:var(--muted); width:46px; text-align:right; flex-shrink:0; }
+.drift-ok       { color:var(--green); }
+.drift-warning  { color:var(--amber); }
+.drift-critical { color:var(--red); }
+{% endblock %}
+
+{% block content %}
+<!-- Top metrics -->
+<div class="row-grid col-3 mb-3">
+  <div class="card metric-card">
+    <div class="metric-label">Total Alerts</div>
+    <div class="metric-value">{{ total }}</div>
+  </div>
+  <div class="card metric-card">
+    <div class="metric-label">Pending Review</div>
+    <div class="metric-value" style="color:{% if pending > 0 %}var(--amber){% else %}var(--green){% endif %}">{{ pending }}</div>
+  </div>
+  <div class="card metric-card">
+    <div class="metric-label">Layer Breakdown</div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.5rem">
+      {% for l in [1,2,3,4] %}
+      <span>
+        <span class="badge-layer badge-l{{ l }}">L{{ l }}</span>
+        <span style="font-size:0.82rem;margin-left:0.2rem">{{ layer_counts.get(l, 0) }}</span>
+      </span>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Pipeline status -->
+<div class="card mb-3">
+  <div class="card-header">Pipeline</div>
+  <div class="card-body">
+    <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem">
+      <span id="pipe-dot" class="status-dot dot-stopped"></span>
+      <span id="pipe-status" class="text-muted">checking…</span>
+    </div>
+    <div class="detail-kv" id="pipe-kv" style="max-width:460px"></div>
+  </div>
+</div>
+
+<!-- Drift monitor -->
+<div class="card mb-3">
+  <div class="card-header">
+    Drift Monitor
+    <span id="drift-badge" class="text-muted" style="font-size:0.72rem;font-weight:400">loading…</span>
+  </div>
+  <div class="card-body" id="drift-body">
+    <div class="text-muted">Loading drift status…</div>
+  </div>
+</div>
+
+<!-- Model info -->
+<div class="card mb-3">
+  <div class="card-header">Model</div>
+  <div class="card-body">
+    <div class="detail-kv" id="model-kv" style="max-width:460px">
+      <span class="detail-key text-muted">loading…</span><span></span>
+    </div>
+  </div>
+</div>
+
+<!-- System -->
+<div class="card">
+  <div class="card-header">System</div>
+  <div class="card-body">
+    <div class="detail-kv" id="sys-kv" style="max-width:460px">
+      <span class="detail-key">DB</span>
+      <span class="detail-val" id="sys-db">—</span>
+      <span class="detail-key">Uptime</span>
+      <span class="detail-val" id="sys-uptime">—</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+'use strict';
+
+window.onForceRefresh = () => { pollAll(); };
+
+const IS_ADMIN = {{ 'true' if session.get('role') == 'admin' else 'false' }};
+
+function kv(pairs) {
+  return pairs.map(([k,v]) => `<span class="detail-key">${k}</span><span class="detail-val">${v}</span>`).join('');
+}
+
+function uptime(s) {
+  if (s == null) return '—';
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sc = s%60;
+  return `${h}h ${m}m ${sc}s`;
+}
+
+/* ---- health endpoint ---- */
+function pollHealth() {
+  fetch('/health').then(r=>r.json()).then(d=>{
+    const dot = document.getElementById('pipe-dot');
+    if (!dot) return;
+    dot.className = 'status-dot ' + (d.status==='ok' ? 'dot-running' : 'dot-error');
+    document.getElementById('sys-db').textContent     = d.db || '—';
+    document.getElementById('sys-uptime').textContent = uptime(d.uptime_seconds);
+  }).catch(()=>{});
+}
+
+/* ---- detection status (admin only) ---- */
+function pollDetection() {
+  if (!IS_ADMIN) return;
+  fetch('/api/detection/status').then(r=>r.json()).then(d=>{
+    const dot = document.getElementById('pipe-dot');
+    const lbl = document.getElementById('pipe-status');
+    const kve = document.getElementById('pipe-kv');
+    if (!dot || !lbl) return;
+    if (d.status === 'running') {
+      dot.className = 'status-dot dot-running';
+      lbl.className = 'drift-ok'; lbl.textContent = 'running';
+    } else if (d.status === 'error') {
+      dot.className = 'status-dot dot-error';
+      lbl.className = 'drift-critical'; lbl.textContent = 'error';
+    } else {
+      dot.className = 'status-dot dot-stopped';
+      lbl.className = 'text-muted'; lbl.textContent = 'stopped';
+    }
+    if (kve) kve.innerHTML = kv([
+      ['Interface',    d.interface   || '—'],
+      ['Started',      (d.started_at||'—').slice(0,19)],
+      ['Last ingest',  (d.last_ingest_at||'—').slice(0,19)],
+      ['Error',        d.error || '—'],
+    ]);
+  }).catch(()=>{});
+}
+
+/* ---- drift monitor ---- */
+function loadDrift() {
+  fetch('/api/drift').then(r=>r.json()).then(d=>{
+    const badge = document.getElementById('drift-badge');
+    const body  = document.getElementById('drift-body');
+    const model = document.getElementById('model-kv');
+    if (!badge || !body) return;
+
+    if (!d.available) {
+      badge.textContent = '— disabled';
+      badge.className = 'text-muted';
+      body.innerHTML = `<span class="text-muted">${d.reason || 'drift_ref.json not found'}</span>`;
+    } else {
+      const col = d.status==='critical' ? 'drift-critical' : d.status==='warning' ? 'drift-warning' : 'drift-ok';
+      badge.textContent = `● ${d.status} (PSI ${(d.overall_psi||0).toFixed(3)})`;
+      badge.className = col;
+
+      const scores = d.psi_scores || {};
+      const features = Object.keys(scores).sort((a,b) => scores[b] - scores[a]);
+
+      if (!features.length) {
+        body.innerHTML = `<span class="text-muted">No feature data in last 24h (${d.n_samples||0} samples)</span>`;
+      } else {
+        const maxPSI = Math.max(...Object.values(scores), 0.01);
+        body.innerHTML = `
+          <div style="margin-bottom:0.75rem;font-size:0.78rem;color:var(--text-2)">
+            Based on ${d.n_samples} alerts in last 24h.
+            ${d.drifting_features?.length ? `<span class="drift-${d.status}"> ${d.drifting_features.length} feature(s) drifting.</span>` : ''}
+            <span style="margin-left:0.5rem;font-size:0.7rem;color:var(--muted)">PSI &lt;0.1 stable · 0.1–0.2 warning · &gt;0.2 critical</span>
+          </div>
+          ${features.map(f => {
+            const p   = scores[f] || 0;
+            const pct = Math.min(100, (p / maxPSI) * 100);
+            const fc  = p >= 0.2 ? 'var(--red)' : p >= 0.1 ? 'var(--amber)' : 'var(--green)';
+            return `<div class="psi-bar-wrap">
+              <span class="psi-bar-label" title="${f}">${f}</span>
+              <div class="psi-bar-track">
+                <div class="psi-bar-fill" style="width:${pct}%;background:${fc}"></div>
+              </div>
+              <span class="psi-val">${p.toFixed(3)}</span>
+            </div>`;
+          }).join('')}`;
+      }
+    }
+
+    if (model && d.model_info) {
+      const mi = d.model_info;
+      model.innerHTML = kv([
+        ['Threshold',  mi.threshold != null ? mi.threshold.toFixed(4) : '—'],
+        ['Trained at', (mi.trained_at||'—').slice(0,19)],
+        ['Samples',    mi.n_samples != null ? mi.n_samples.toLocaleString() : '—'],
+        ['Version',    mi.model_version || '—'],
+      ]);
+    }
+  }).catch(()=>{});
+}
+
+function pollAll() {
+  pollHealth();
+  pollDetection();
+  loadDrift();
+}
+
+pollAll();
+setInterval(pollHealth,    30000);
+setInterval(pollDetection, 10000);
+setInterval(loadDrift,     60000);
+})();
+</script>
+{% endblock %}

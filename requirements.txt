@@ -1,0 +1,11 @@
+numpy>=2.0
+scipy>=1.15
+torch>=2.3
+scapy>=2.5
+dnspython>=2.6
+requests>=2.31
+websockets>=12.0
+flask>=3.0
+scikit-learn>=1.4
+xgboost>=2.0
+shap>=0.45

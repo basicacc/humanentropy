@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Timeline{% endblock %}
+
+{% block extra_styles %}
+.tw-btn.active { border-color: var(--text); color: var(--text); background: var(--surface-3); }
+.tl-legend { display:flex; gap:1rem; flex-wrap:wrap; font-size:0.75rem; color:var(--text-2); margin-top:0.5rem; }
+.tl-legend-dot { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-header">
+    <span>Alert Volume Over Time</span>
+    <div style="display:flex;gap:0.35rem">
+      <button class="btn btn-sm btn-ghost tw-btn active" onclick="load(24)"  id="tw-24">24h</button>
+      <button class="btn btn-sm btn-ghost tw-btn"        onclick="load(168)" id="tw-168">7d</button>
+      <button class="btn btn-sm btn-ghost tw-btn"        onclick="load(720)" id="tw-720">30d</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div style="position:relative;height:220px">
+      <canvas id="tl-chart"></canvas>
+    </div>
+    <div class="tl-legend">
+      <span><span class="tl-legend-dot" style="background:var(--red)"></span>critical (≥0.85)</span>
+      <span><span class="tl-legend-dot" style="background:var(--amber)"></span>high (≥0.70)</span>
+      <span><span class="tl-legend-dot" style="background:var(--yellow)"></span>medium (≥0.50)</span>
+      <span><span class="tl-legend-dot" style="background:var(--muted)"></span>low</span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">Hourly Breakdown</div>
+  <div style="max-height:400px;overflow-y:auto">
+    <table id="tl-table">
+      <thead>
+        <tr>
+          <th>Hour</th>
+          <th>Total</th>
+          <th>Critical</th>
+          <th>High</th>
+          <th>Medium</th>
+          <th>Low</th>
+          <th>Max Conf</th>
+        </tr>
+      </thead>
+      <tbody id="tl-tbody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='chart.min.js') }}"></script>
+<script>
+(function(){
+'use strict';
+
+let _chart = null;
+let _hours = 24;
+
+window.onForceRefresh = () => load(_hours);
+
+function load(h) {
+  _hours = h;
+  document.querySelectorAll('.tw-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tw-' + h)?.classList.add('active');
+  fetch('/api/timeline?hours=' + h)
+    .then(r => r.json())
+    .then(d => render(d.buckets || []))
+    .catch(() => {});
+}
+
+function sevColor(maxConf) {
+  if (maxConf >= 0.85) return getComputedStyle(document.documentElement).getPropertyValue('--red').trim();
+  if (maxConf >= 0.70) return getComputedStyle(document.documentElement).getPropertyValue('--amber').trim();
+  if (maxConf >= 0.50) return getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim();
+  return getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+}
+
+function render(buckets) {
+  if (!buckets.length) {
+    const ctx = document.getElementById('tl-chart');
+    if (ctx) ctx.parentElement.innerHTML = '<div class="text-muted" style="padding:2rem;text-align:center">No data for this window.</div>';
+    document.getElementById('tl-tbody').innerHTML = '';
+    return;
+  }
+
+  const labels = buckets.map(b => {
+    const d = new Date(b.hour);
+    return d.toLocaleString([], { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' });
+  });
+
+  const critical = buckets.map(b => {
+    const layers = b.layers || {};
+    let c = 0;
+    for (const [,cnt] of Object.entries(layers)) c += cnt;
+    return b.max_confidence >= 0.85 ? b.total : 0;
+  });
+  const high    = buckets.map(b => b.max_confidence >= 0.70 && b.max_confidence < 0.85 ? b.total : 0);
+  const medium  = buckets.map(b => b.max_confidence >= 0.50 && b.max_confidence < 0.70 ? b.total : 0);
+  const low     = buckets.map(b => b.max_confidence < 0.50 ? b.total : 0);
+
+  const style = getComputedStyle(document.documentElement);
+  const clr = k => style.getPropertyValue(k).trim();
+
+  const datasets = [
+    { label: 'Critical', data: critical, backgroundColor: clr('--red'),   stack: 's' },
+    { label: 'High',     data: high,     backgroundColor: clr('--amber'),  stack: 's' },
+    { label: 'Medium',   data: medium,   backgroundColor: clr('--yellow'), stack: 's' },
+    { label: 'Low',      data: low,      backgroundColor: clr('--muted'),  stack: 's' },
+  ];
+
+  const canvas = document.getElementById('tl-chart');
+  if (!canvas) return;
+
+  if (_chart) { _chart.destroy(); _chart = null; }
+  _chart = new Chart(canvas, {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: items => buckets[items[0].dataIndex]?.hour?.replace('T',' ').slice(0,16) || '',
+            label: item => `${item.dataset.label}: ${item.raw}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { color: clr('--muted'), maxRotation: 45, font: { size: 10 } },
+          grid:  { color: clr('--border') },
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: { color: clr('--muted'), font: { size: 11 } },
+          grid:  { color: clr('--border') },
+        },
+      },
+    },
+  });
+
+  // Table
+  const tbody = document.getElementById('tl-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = buckets.map(b => {
+    const c = (b.max_confidence || 0);
+    const col = c >= 0.85 ? 'var(--red)' : c >= 0.70 ? 'var(--amber)' : c >= 0.50 ? 'var(--yellow)' : 'var(--muted)';
+    return `<tr>
+      <td class="mono" style="font-size:0.8rem">${b.hour?.replace('T',' ').slice(0,16)}</td>
+      <td>${b.total}</td>
+      <td style="color:var(--red)">${b.max_confidence>=0.85?b.total:0}</td>
+      <td style="color:var(--amber)">${b.max_confidence>=0.70&&b.max_confidence<0.85?b.total:0}</td>
+      <td style="color:var(--yellow)">${b.max_confidence>=0.50&&b.max_confidence<0.70?b.total:0}</td>
+      <td style="color:var(--muted)">${b.max_confidence<0.50?b.total:0}</td>
+      <td style="color:${col}">${c.toFixed(3)}</td>
+    </tr>`;
+  }).reverse().join('');
+}
+
+load(24);
+})();
+</script>
+{% endblock %}

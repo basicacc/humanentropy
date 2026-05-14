@@ -1,0 +1,620 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Threats{% endblock %}
+
+{% block extra_styles %}
+/* ---- Threat cards ---- */
+.threat-card {
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.1s;
+  border-left: 3px solid transparent;
+}
+.threat-card:last-child { border-bottom: none; }
+.threat-card:hover { background: var(--surface-2); }
+.threat-card.focused { background: var(--surface-3); outline: 1px solid var(--border-2); outline-offset: -1px; }
+.threat-card.reviewed-fp { opacity: 0.55; }
+.threat-card.reviewed-tp { opacity: 0.85; }
+
+.threat-card.sev-critical { border-left-color: var(--red); }
+.threat-card.sev-high     { border-left-color: var(--amber); }
+.threat-card.sev-medium   { border-left-color: var(--yellow); }
+.threat-card.sev-low      { border-left-color: var(--muted); }
+
+.threat-body {
+  padding: 0.65rem 1rem 0.65rem 0.75rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.threat-main { flex: 1; min-width: 0; }
+.threat-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+}
+.threat-target {
+  font-size: 0.87rem;
+  color: var(--text);
+  margin-bottom: 0.2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.threat-context {
+  font-size: 0.74rem;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.threat-actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: flex-start;
+  flex-shrink: 0;
+  padding-top: 0.1rem;
+}
+.threat-age {
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+/* Timeline bars */
+#timeline-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 44px;
+  padding: 0;
+}
+.tl-bar {
+  flex: 1;
+  min-width: 4px;
+  max-width: 16px;
+  border-radius: 2px 2px 0 0;
+  cursor: pointer;
+  transition: opacity 0.15s;
+  background: var(--surface-3);
+}
+.tl-bar:hover { opacity: 0.75; }
+.tl-bar.sev-critical { background: var(--red); }
+.tl-bar.sev-high     { background: var(--amber); }
+.tl-bar.sev-medium   { background: var(--yellow); }
+.tl-bar.sev-low      { background: var(--muted); }
+.tl-bar.filtered { outline: 1px solid var(--text); }
+
+/* Queue filter bar */
+.queue-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.filter-chip {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
+}
+.filter-chip:hover { border-color: var(--border-2); color: var(--text); }
+.filter-chip.active { border-color: var(--text); color: var(--text); background: var(--surface-3); }
+
+/* Layer breakdown strip */
+.layer-strip {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--text-2);
+  flex-wrap: wrap;
+}
+.layer-strip span { white-space: nowrap; }
+.layer-strip .lbl { color: var(--muted); margin-right: 0.2rem; }
+{% endblock %}
+
+{% block content %}
+<!-- Metric row -->
+<div style="display:flex;gap:0.75rem;margin-bottom:1.25rem;flex-wrap:wrap">
+  <div class="card metric-card" style="min-width:110px">
+    <div class="metric-label">Total</div>
+    <div class="metric-value" id="stat-total">{{ total_alerts }}</div>
+  </div>
+  <div class="card metric-card" style="min-width:110px">
+    <div class="metric-label">Pending</div>
+    <div class="metric-value" id="stat-pending"
+         style="color:{% if pending_review > 0 %}var(--amber){% else %}var(--green){% endif %}">
+      {{ pending_review }}
+    </div>
+  </div>
+  {% for l in [1, 2, 3, 4] %}
+  <div class="card metric-card" style="min-width:80px">
+    <div class="metric-label">L{{ l }}</div>
+    <div class="metric-value" id="stat-l{{ l }}">{{ layer_counts.get(l, 0) }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Timeline sparkline -->
+<div class="card mb-3">
+  <div class="card-header">
+    <span>Timeline</span>
+    <div style="display:flex;gap:0.35rem;align-items:center">
+      <button class="filter-chip active" id="tw-24"  onclick="setTW(24)">24h</button>
+      <button class="filter-chip"        id="tw-168" onclick="setTW(168)">7d</button>
+      <span id="tl-filter-label" class="text-muted" style="font-size:0.7rem;margin-left:0.25rem"></span>
+      <button class="filter-chip" id="tl-clear-btn" onclick="clearTLFilter()" style="display:none">clear filter</button>
+    </div>
+  </div>
+  <div class="card-body" style="padding:0.6rem 1rem 0.5rem">
+    <div id="timeline-bars"></div>
+    <div id="tl-empty" class="text-muted" style="font-size:0.78rem;display:none">No data for this window.</div>
+  </div>
+</div>
+
+<!-- Threat queue -->
+<div class="card">
+  <div class="card-header">
+    <span>Threat Queue <span id="queue-count" class="text-muted" style="font-size:0.72rem;font-weight:400"></span></span>
+    <div class="queue-filter-bar">
+      <button class="filter-chip active" data-sev=""         onclick="setSev(this,'')">all</button>
+      <button class="filter-chip"        data-sev="critical" onclick="setSev(this,'critical')">critical</button>
+      <button class="filter-chip"        data-sev="high"     onclick="setSev(this,'high')">high</button>
+      <button class="filter-chip"        data-sev="medium"   onclick="setSev(this,'medium')">medium</button>
+      <button class="filter-chip"        data-sev="low"      onclick="setSev(this,'low')">low</button>
+      <span style="color:var(--border);padding:0 0.1rem">|</span>
+      <button class="filter-chip active" data-rv=""           onclick="setRv(this,'')">all</button>
+      <button class="filter-chip"        data-rv="unreviewed" onclick="setRv(this,'unreviewed')">unreviewed</button>
+      <button class="filter-chip"        data-rv="fp"         onclick="setRv(this,'fp')">fp</button>
+      <button class="filter-chip"        data-rv="tp"         onclick="setRv(this,'tp')">tp</button>
+    </div>
+  </div>
+  <div id="threat-queue">
+    <div id="queue-loading" style="padding:2.5rem;text-align:center;color:var(--muted)">Loading threats…</div>
+  </div>
+  <div id="load-more-wrap" style="display:none;padding:0.75rem 1rem;border-top:1px solid var(--border);text-align:center">
+    <button class="btn btn-sm btn-ghost" onclick="loadMore()" id="load-more-btn">Load more</button>
+    <span id="load-more-info" class="text-muted" style="font-size:0.72rem;margin-left:0.5rem"></span>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+'use strict';
+
+const IS_ADMIN = {{ 'true' if is_admin else 'false' }};
+
+/* ---- State ---- */
+let _threats    = [];       // all loaded threats (sorted by score)
+let _filterSev  = '';       // severity filter
+let _filterRv   = '';       // review filter
+let _searchQ    = '';       // search query from global search
+let _focusIdx   = -1;       // keyboard-focused row
+let _tlHours    = 24;       // timeline window
+let _tlFilter   = null;     // hour string for timeline drill-down filter
+let _refreshTimer = null;
+let _totalThreats = 0;      // total available from server
+let _loadedCount  = 0;      // how many we've loaded so far
+const PAGE_SIZE   = 200;
+
+/* ---- Initial load ---- */
+loadThreats();
+loadTimeline(_tlHours);
+
+// Pre-fill search from ?search= URL param (e.g. navigating from graph)
+(function() {
+  const q = new URLSearchParams(window.location.search).get('search');
+  if (q) {
+    const input = document.getElementById('global-search');
+    if (input) { input.value = q; _searchQ = q.toLowerCase(); }
+  }
+})();
+
+/* ---- Force refresh (r key) ---- */
+window.onForceRefresh = function() {
+  loadThreats();
+  loadTimeline(_tlHours);
+  showToast('refreshed', 'info', 1500);
+};
+
+/* ---- SSE hooks ---- */
+window.onAlertReceived = function(msg) {
+  scheduleRefresh(150);
+};
+window.onStatsUpdate = function(s) {
+  const el = id('stat-total');   if (el) el.textContent = s.total || 0;
+  const ep = id('stat-pending'); if (ep) {
+    ep.textContent = s.pending_review || 0;
+    ep.style.color = (s.pending_review > 0) ? 'var(--amber)' : 'var(--green)';
+  }
+  if (s.layer_counts) {
+    for (const [l, cnt] of Object.entries(s.layer_counts)) {
+      const el = id('stat-l' + l);
+      if (el) el.textContent = cnt;
+    }
+  }
+};
+window.onReviewUpdated = function(msg) {
+  const t = _threats.find(x => x.id === msg.id);
+  if (t) {
+    t.review_label = msg.review_label;
+    renderThreats();
+  }
+};
+window.onDNSResolved = function(msg) {
+  const t = _threats.find(x => x.id === msg.id);
+  if (t) {
+    if (msg.hostname_a) t.hostname_a = msg.hostname_a;
+    if (msg.hostname_b) t.hostname_b = msg.hostname_b;
+    renderThreats();
+  }
+};
+
+/* ---- Search hook ---- */
+window.onSearchInput = function(q) {
+  _searchQ = q;
+  renderThreats();
+};
+
+/* ---- Keyboard navigation ---- */
+window.navigateRows = function(dir) {
+  const visible = visibleThreats();
+  if (!visible.length) return;
+  if (dir === 0) {
+    if (_focusIdx >= 0 && _focusIdx < visible.length) {
+      openDetail(visible[_focusIdx]);
+    }
+    return;
+  }
+  _focusIdx = Math.max(0, Math.min(visible.length - 1, _focusIdx + dir));
+  renderThreats();
+  const card = document.querySelector('.threat-card.focused');
+  if (card) card.scrollIntoView({ block: 'nearest' });
+};
+
+/* ---- Timeline ---- */
+window.setTW = function(h) {
+  _tlHours = h;
+  _tlFilter = null;
+  id('tl-filter-label').textContent = '';
+  id('tl-clear-btn').style.display = 'none';
+  document.querySelectorAll('[id^="tw-"]').forEach(b => b.classList.remove('active'));
+  id('tw-' + h)?.classList.add('active');
+  loadTimeline(h);
+};
+window.clearTLFilter = function() {
+  _tlFilter = null;
+  id('tl-filter-label').textContent = '';
+  id('tl-clear-btn').style.display = 'none';
+  renderThreats();
+  document.querySelectorAll('.tl-bar').forEach(b => b.classList.remove('filtered'));
+};
+
+/* ---- Severity filter ---- */
+window.setSev = function(btn, sev) {
+  _filterSev = sev;
+  document.querySelectorAll('[data-sev]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderThreats();
+};
+
+/* ---- Review filter ---- */
+window.setRv = function(btn, rv) {
+  _filterRv = rv;
+  document.querySelectorAll('[data-rv]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderThreats();
+};
+
+/* ---- Data loading ---- */
+function scheduleRefresh(ms) {
+  clearTimeout(_refreshTimer);
+  _refreshTimer = setTimeout(() => {
+    loadThreats();
+    loadTimeline(_tlHours);
+  }, ms);
+}
+
+function loadThreats() {
+  _threats = [];
+  _loadedCount = 0;
+  fetch(`/api/threats?limit=${PAGE_SIZE}&offset=0&hours=168`)
+    .then(r => r.json())
+    .then(d => {
+      _threats = d.threats || [];
+      _totalThreats = d.total || _threats.length;
+      _loadedCount  = _threats.length;
+      if (_focusIdx >= _threats.length) _focusIdx = _threats.length - 1;
+      renderThreats();
+      updateLoadMore();
+    })
+    .catch(() => {});
+}
+
+window.loadMore = function() {
+  const btn = id('load-more-btn');
+  if (btn) btn.textContent = 'Loading…';
+  fetch(`/api/threats?limit=${PAGE_SIZE}&offset=${_loadedCount}&hours=168`)
+    .then(r => r.json())
+    .then(d => {
+      const more = d.threats || [];
+      _threats = _threats.concat(more);
+      _loadedCount = _threats.length;
+      _totalThreats = d.total || _totalThreats;
+      renderThreats();
+      updateLoadMore();
+    })
+    .catch(() => { if (btn) btn.textContent = 'Load more'; });
+};
+
+function updateLoadMore() {
+  const wrap = id('load-more-wrap');
+  const info = id('load-more-info');
+  const btn  = id('load-more-btn');
+  if (!wrap) return;
+  if (_loadedCount < _totalThreats) {
+    wrap.style.display = '';
+    if (info) info.textContent = `showing ${_loadedCount} of ${_totalThreats}`;
+    if (btn)  btn.textContent  = 'Load more';
+  } else {
+    wrap.style.display = _totalThreats > PAGE_SIZE ? '' : 'none';
+    if (info) info.textContent = `all ${_totalThreats} loaded`;
+    if (btn)  btn.style.display = 'none';
+  }
+}
+
+function loadTimeline(hours) {
+  fetch('/api/timeline?hours=' + hours)
+    .then(r => r.json())
+    .then(d => renderTimeline(d.buckets || []))
+    .catch(() => {});
+}
+
+/* ---- Filtering ---- */
+function visibleThreats() {
+  return _threats.filter(t => {
+    if (_filterSev && t.severity !== _filterSev) return false;
+    if (_filterRv === 'unreviewed' && t.review_label != null) return false;
+    if (_filterRv === 'fp' && t.review_label !== 0) return false;
+    if (_filterRv === 'tp' && t.review_label !== 1) return false;
+    if (_tlFilter && !t.latest_ts?.startsWith(_tlFilter)) return false;
+    if (_searchQ) {
+      const hay = [
+        t.hostname_a, t.hostname_b, t.peer_a_ip, t.peer_b_ip,
+        t.flow_id, t.asn_name, t.reason, t.severity,
+      ].join(' ').toLowerCase();
+      if (!hay.includes(_searchQ)) return false;
+    }
+    return true;
+  });
+}
+
+/* ---- Render ---- */
+function renderThreats() {
+  const visible = visibleThreats();
+  const qc = id('queue-count');
+  if (qc) qc.textContent = visible.length ? `(${visible.length})` : '';
+
+  const container = id('threat-queue');
+  if (!container) return;
+
+  id('queue-loading')?.remove();
+
+  if (!visible.length) {
+    container.innerHTML = '<div style="padding:2.5rem;text-align:center;color:var(--muted)">No threats match the current filter.</div>';
+    return;
+  }
+
+  const html = visible.map((t, i) => buildCard(t, i)).join('');
+  container.innerHTML = html;
+}
+
+function buildCard(t, i) {
+  const isFocused = (i === _focusIdx);
+  const sev       = t.severity || 'low';
+
+  const src = t.hostname_a || t.peer_a_ip || '';
+  const dst = t.hostname_b || t.peer_b_ip || '';
+  const port = t.service_port ? `:${t.service_port}` : '';
+  const target = src && dst ? `${src} → ${dst}${port}` : (t.flow_id || '').slice(0, 60);
+
+  const layerBadges = (t.layers || []).map(l => {
+    const cls = l === 1 ? 'badge-l1' : l === 2 ? 'badge-l2' : l === 3 ? 'badge-l3' : l === 4 ? 'badge-l4' : 'badge-l3';
+    return `<span class="badge-layer ${cls}">L${l}</span>`;
+  }).join('');
+
+  const sevBadge = `<span class="badge-sev-${sev}">${sev}</span>`;
+  const conf     = t.max_confidence != null ? Number(t.max_confidence).toFixed(3) : '';
+  const age      = timeAgo(t.latest_ts);
+
+  const ctxParts = [];
+  if (t.asn_name)  ctxParts.push(t.asn_name);
+  if (t.is_known_cdn) ctxParts.push('<span class="text-green">CDN</span>');
+  if (t.ja3_known_malicious) ctxParts.push('<span class="text-red">JA3 malicious</span>');
+  if (t.reason)    ctxParts.push(t.reason);
+  if (t.alert_count > 1) ctxParts.push(`${t.alert_count} alerts`);
+  const ctx = ctxParts.join(' · ');
+
+  let reviewHtml = '';
+  if (t.review_label === 0) {
+    reviewHtml = '<span class="verdict-fp">FP</span>';
+    if (IS_ADMIN) reviewHtml += ` <button class="btn-undo" onclick="event.stopPropagation();unreviewThreat('${t.flow_id}')">undo</button>`;
+  } else if (t.review_label === 1) {
+    reviewHtml = '<span class="verdict-tp">TP</span>';
+    if (IS_ADMIN) reviewHtml += ` <button class="btn-undo" onclick="event.stopPropagation();unreviewThreat('${t.flow_id}')">undo</button>`;
+  } else if (IS_ADMIN) {
+    reviewHtml = `<button class="btn-fp" onclick="event.stopPropagation();reviewThreat('${t.flow_id}','benign')">FP</button>
+                  <button class="btn-tp" onclick="event.stopPropagation();reviewThreat('${t.flow_id}','covert')">TP</button>`;
+  }
+
+  const revClass = t.review_label === 0 ? ' reviewed-fp' : t.review_label === 1 ? ' reviewed-tp' : '';
+
+  return `<div class="threat-card sev-${sev}${isFocused ? ' focused' : ''}${revClass}"
+              data-flow-id="${escHtml(t.flow_id)}" data-idx="${i}"
+              onclick="clickCard(${i})">
+    <div class="threat-body">
+      <div class="threat-main">
+        <div class="threat-meta">
+          ${sevBadge}
+          ${layerBadges}
+          ${conf ? `<span class="text-muted" style="font-size:0.75rem">${conf}</span>` : ''}
+          <span class="threat-age">${age}</span>
+        </div>
+        <div class="threat-target" title="${escHtml(target)}">${escHtml(target)}</div>
+        ${ctx ? `<div class="threat-context">${ctx}</div>` : ''}
+      </div>
+      <div class="threat-actions">${reviewHtml}</div>
+    </div>
+  </div>`;
+}
+
+function openDetail(threat) {
+  if (!threat || !threat.flow_id) return;
+  // Adapt threat object to the alert shape populateDetail() expects
+  const adapted = {
+    id:                   threat.id,
+    flow_id:              threat.flow_id,
+    confidence:           threat.max_confidence,
+    timestamp:            threat.latest_ts,
+    layers:               threat.layers || [],
+    layer:                (threat.layers || [])[0],
+    severity:             threat.severity,
+    review_label:         threat.review_label,
+    hostname_a:           threat.hostname_a,
+    hostname_b:           threat.hostname_b,
+    peer_a_ip:            threat.peer_a_ip,
+    peer_b_ip:            threat.peer_b_ip,
+    service_port:         threat.service_port,
+    asn:                  threat.asn,
+    asn_name:             threat.asn_name,
+    is_known_cdn:         threat.is_known_cdn,
+    ja3:                  threat.ja3,
+    ja3_known_malicious:  threat.ja3_known_malicious,
+    segment_anomaly_score: threat.segment_anomaly_score,
+    score_adjustments:    threat.score_adjustments,
+    detector:             threat.detector,
+    reason:               threat.reason,
+    l2_model:             threat.l2_model,
+    sni:                  threat.sni,
+    _raw:                 threat,
+  };
+  window.openDetail(adapted);
+}
+
+window.clickCard = function(idx) {
+  _focusIdx = idx;
+  renderThreats();
+  const visible = visibleThreats();
+  if (idx >= 0 && idx < visible.length) {
+    openDetail(visible[idx]);
+  }
+};
+
+window.reviewThreat = function(flowId, verdict) {
+  const t = _threats.find(x => x.flow_id === flowId);
+  if (!t || !t.id) return;
+  const url = verdict === 'benign'
+    ? `/alerts/${t.id}/mark-benign`
+    : `/alerts/${t.id}/confirm-covert`;
+  const fd = new FormData(); fd.append('_ajax', '1');
+  fetch(url, { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(d => {
+      showToast(d.msg, d.ok ? 'ok' : 'err');
+      if (d.ok) {
+        t.review_label = verdict === 'benign' ? 0 : 1;
+        renderThreats();
+      }
+    });
+};
+
+window.unreviewThreat = function(flowId) {
+  const t = _threats.find(x => x.flow_id === flowId);
+  if (!t || !t.id) return;
+  const fd = new FormData(); fd.append('_ajax', '1');
+  fetch(`/alerts/${t.id}/unreview`, { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(d => {
+      showToast(d.msg, d.ok ? 'ok' : 'err');
+      if (d.ok) {
+        t.review_label = null;
+        renderThreats();
+      }
+    });
+};
+
+/* ---- Timeline render ---- */
+function renderTimeline(buckets) {
+  const bars = id('timeline-bars');
+  const empty = id('tl-empty');
+  if (!bars) return;
+
+  if (!buckets.length) {
+    bars.style.display = 'none';
+    if (empty) empty.style.display = '';
+    return;
+  }
+  bars.style.display = 'flex';
+  if (empty) empty.style.display = 'none';
+
+  const maxTotal = Math.max(...buckets.map(b => b.total), 1);
+
+  bars.innerHTML = buckets.map(b => {
+    const pct  = Math.max(4, Math.round((b.total / maxTotal) * 100));
+    const sev  = b.max_confidence >= 0.85 ? 'sev-critical'
+               : b.max_confidence >= 0.70 ? 'sev-high'
+               : b.max_confidence >= 0.50 ? 'sev-medium'
+               : 'sev-low';
+    const hour = b.hour?.slice(0, 13) || '';  // "2024-01-01T12"
+    const isFiltered = (_tlFilter && _tlFilter === hour) ? ' filtered' : '';
+    const label = b.hour ? b.hour.replace('T', ' ').slice(0, 16) : '';
+    return `<div class="tl-bar ${sev}${isFiltered}" style="height:${pct}%"
+                 title="${label}: ${b.total} alerts"
+                 onclick="filterByHour('${hour}')"></div>`;
+  }).join('');
+}
+
+window.filterByHour = function(hour) {
+  if (_tlFilter === hour) {
+    clearTLFilter();
+    return;
+  }
+  _tlFilter = hour;
+  const label = hour.replace('T', ' ');
+  id('tl-filter-label').textContent = `— filtered: ${label}`;
+  id('tl-clear-btn').style.display = '';
+  renderThreats();
+  document.querySelectorAll('.tl-bar').forEach(b => {
+    b.classList.toggle('filtered', b.getAttribute('onclick')?.includes(`'${hour}'`));
+  });
+};
+
+/* ---- Helpers ---- */
+function id(x) { return document.getElementById(x); }
+
+function escHtml(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function timeAgo(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    const sec = Math.floor((Date.now() - d) / 1000);
+    if (sec < 60)   return `${sec}s ago`;
+    if (sec < 3600) return `${Math.floor(sec/60)}m ago`;
+    if (sec < 86400) return `${Math.floor(sec/3600)}h ago`;
+    return `${Math.floor(sec/86400)}d ago`;
+  } catch(_) { return ''; }
+}
+
+})();
+</script>
+{% endblock %}

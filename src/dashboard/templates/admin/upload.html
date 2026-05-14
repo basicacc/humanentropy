@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Upload PCAP{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Ingest</div>
+    <h2 class="mb-0" style="font-size:1.3rem;color:var(--white)">Upload PCAP</h2>
+    <div style="color:var(--muted);font-size:0.82rem;margin-top:0.3rem">
+      Convert offline captures into labeled feature rows for training.
+    </div>
+  </div>
+  <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-secondary">Back</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="card">
+      <div class="card-header">Feature Extraction Job</div>
+      <div class="card-body">
+        <form method="post" enctype="multipart/form-data" class="row g-3">
+          <div class="col-12">
+            <label class="form-label">PCAP file</label>
+            <input type="file" name="pcap" accept=".pcap,.pcapng,.cap" class="form-control" required>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label">Label</label>
+            <select name="label" class="form-select" id="labelSel">
+              <option value="1">Covert</option>
+              <option value="0">Benign</option>
+              <option value="baseline">Baseline (destination registry)</option>
+            </select>
+          </div>
+          <div class="col-md-4" id="covert-fields">
+            <label class="form-label">Channel</label>
+            <select name="channel" class="form-select">
+              <option value="doh">doh</option>
+              <option value="https">https</option>
+              <option value="icmp">icmp</option>
+              <option value="websocket">websocket</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </div>
+          <div class="col-md-4" id="mode-field">
+            <label class="form-label">Mode</label>
+            <select name="mode" class="form-select">
+              <option value="normal">normal</option>
+              <option value="jitter">jitter</option>
+              <option value="burst">burst</option>
+              <option value="random">random</option>
+            </select>
+          </div>
+
+          <div class="col-12">
+            <div class="card p-3">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="auto_split" value="1" id="autoSplit" checked>
+                <label class="form-check-label" for="autoSplit">
+                  Auto-split large captures before extraction
+                </label>
+              </div>
+              <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">
+                Useful for multi-minute captures &gt;50 MB.
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Upload and Queue Extraction</button>
+            <a href="{{ url_for('admin.jobs') }}" class="btn btn-outline-secondary">Open Jobs</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="card h-100">
+      <div class="card-header">Notes</div>
+      <div class="card-body">
+        <p style="color:var(--muted);font-size:0.82rem;margin-bottom:0.75rem">
+          Benign uploads use the burst-based benign extractor.
+          Covert uploads keep channel/mode labels for evaluation.
+          Baseline uploads extract a destination registry for Layer 4.
+        </p>
+        <div class="flow-chip d-block mb-2 text-start">Benign target: real_benign.csv</div>
+        <div class="flow-chip d-block mb-2 text-start">Covert target: real_covert.csv</div>
+        <div class="flow-chip d-block text-start">Baseline target: data/baseline/destinations.json</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const labelSel = document.getElementById('labelSel');
+const covertDiv = document.getElementById('covert-fields');
+const modeDiv = document.getElementById('mode-field');
+function toggleUploadMode() {
+  const isCovert = labelSel.value === '1';
+  covertDiv.style.display = isCovert ? '' : 'none';
+  modeDiv.style.display = isCovert ? '' : 'none';
+}
+labelSel.addEventListener('change', toggleUploadMode);
+toggleUploadMode();
+</script>
+{% endblock %}

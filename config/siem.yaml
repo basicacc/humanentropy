@@ -1,0 +1,16 @@
+# SIEM integration configuration
+# Referenced by src/integration/siem_exporter.py
+# Settings here are merged into pipeline.yaml's integration.siem block at runtime.
+
+siem:
+  enabled: false
+  format: cef          # cef | ecs
+  syslog_host: ""      # e.g. splunk.corp
+  syslog_port: 514
+  syslog_proto: udp    # udp | tcp | tls
+  tls_cert: ""         # path to CA cert for TLS syslog
+  min_confidence: 0.70 # only export alerts above this threshold
+  field_map:           # override default ECS/CEF field names if needed
+    dst_ip: destination.ip
+    confidence: event.risk_score
+    flow_id: network.community_id

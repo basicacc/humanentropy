@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}HumanEntropy — Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-4">
+  <div>
+    <div class="metric-label mb-2">Operations</div>
+    <h2 class="mb-0" style="font-size:1.3rem;color:var(--white)">Admin Dashboard</h2>
+  </div>
+</div>
+
+<!-- Metric cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3 col-sm-6">
+    <div class="card metric-card">
+      <div class="metric-label">Total Alerts</div>
+      <div class="metric-value">{{ total_alerts }}</div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card metric-card">
+      <div class="metric-label">Pending Review</div>
+      <div class="metric-value"
+           style="color:{% if pending_review > 0 %}var(--amber){% else %}var(--green){% endif %}">
+        {{ pending_review }}
+      </div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">
+        {% if pending_review == 0 %}all reviewed{% else %}awaiting FP/TP{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card metric-card">
+      <div class="metric-label">Hard Negatives</div>
+      <div class="metric-value" style="color:var(--green)">{{ total_hard_negatives }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">{{ total_reviewed }} total reviewed</div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card metric-card">
+      <div class="metric-label">Confirmed Covert</div>
+      <div class="metric-value" style="color:var(--red)">{{ total_confirmed_covert }}</div>
+      <div style="font-size:0.72rem;color:var(--muted);margin-top:0.3rem">live TP samples</div>
+    </div>
+  </div>
+</div>
+
+<!-- Detection status inline -->
+<div class="card mb-4">
+  <div class="card-body d-flex align-items-center justify-content-between">
+    <div>
+      <div class="metric-label mb-1">Detection</div>
+      <div id="det-inline-state" style="font-size:0.9rem">
+        <span class="det-dot det-dot-stopped"></span>
+        <span id="det-inline-text" style="color:var(--muted)">checking…</span>
+      </div>
+    </div>
+    <a href="{{ url_for('admin.detection') }}" class="btn btn-outline-secondary">Manage Detection</a>
+  </div>
+</div>
+
+<!-- Retrain nudge -->
+{% if labels_since_train >= 5 %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <strong>{{ labels_since_train }} new labels</strong> since last training
+    {% if last_train_at %}({{ last_train_at[:19] }}){% endif %} —
+    consider retraining.
+  </div>
+  <a href="{{ url_for('admin.train') }}" class="btn btn-warning">Retrain Now</a>
+</div>
+{% elif labels_since_train > 0 %}
+<div class="alert alert-info mb-4">
+  {{ labels_since_train }} new label{{ 's' if labels_since_train != 1 else '' }} since last training.
+  Collect at least 5 before retraining.
+</div>
+{% endif %}
+
+<!-- Action cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for('admin.detection') }}" class="card p-4 d-block h-100">
+      <div class="metric-label mb-2">Live</div>
+      <div style="font-weight:600;font-size:1rem;margin-bottom:0.4rem;color:var(--white)">Detection</div>
+      <div style="font-size:0.78rem;color:var(--muted)">Start/stop live packet capture and pipeline.</div>
+    </a>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for('admin.inspect') }}" class="card p-4 d-block h-100">
+      <div class="metric-label mb-2">Investigate</div>
+      <div style="font-weight:600;font-size:1rem;margin-bottom:0.4rem;color:var(--white)">Inspect Target</div>
+      <div style="font-size:0.78rem;color:var(--muted)">Capture DNS, HTTP, SNI, and socket metadata for a host.</div>
+    </a>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for('admin.upload') }}" class="card p-4 d-block h-100">
+      <div class="metric-label mb-2">Ingest</div>
+      <div style="font-weight:600;font-size:1rem;margin-bottom:0.4rem;color:var(--white)">Upload PCAP</div>
+      <div style="font-size:0.78rem;color:var(--muted)">Convert captures into labeled feature rows.</div>
+    </a>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for('admin.train') }}" class="card p-4 d-block h-100">
+      <div class="metric-label mb-2">Modeling</div>
+      <div style="font-weight:600;font-size:1rem;margin-bottom:0.4rem;color:var(--white)">Train Model</div>
+      <div style="font-size:0.78rem;color:var(--muted)">
+        Merge datasets and retrain Layer 2.
+        Hard neg: {{ total_hard_negatives }} · Covert: {{ total_confirmed_covert }}
+      </div>
+    </a>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for('admin.evaluate') }}" class="card p-4 d-block h-100">
+      <div class="metric-label mb-2">Validation</div>
+      <div style="font-weight:600;font-size:1rem;margin-bottom:0.4rem;color:var(--white)">Evaluate</div>
+      <div style="font-size:0.78rem;color:var(--muted)">FPR, recall, threshold sweep, deployment readiness.</div>
+    </a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        Recent Jobs
+        <a href="{{ url_for('admin.jobs') }}" class="btn btn-outline-secondary btn-sm">All Jobs</a>
+      </div>
+      <div class="card-body p-0">
+        {% if recent_jobs %}
+        <div class="table-responsive">
+          <table class="table table-hover mb-0">
+            <thead>
+              <tr><th>#</th><th>Type</th><th>Status</th><th>Created</th><th>Finished</th><th></th></tr>
+            </thead>
+            <tbody>
+              {% for job in recent_jobs %}
+              <tr>
+                <td style="color:var(--muted)">{{ job.id }}</td>
+                <td>{{ job.type }}</td>
+                <td><span class="status-{{ job.status }} fw-semibold">{{ job.status }}</span></td>
+                <td style="font-family:monospace;font-size:0.78rem;color:var(--muted)">{{ job.created_at[:19] }}</td>
+                <td style="font-family:monospace;font-size:0.78rem;color:var(--muted)">{{ job.finished_at[:19] if job.finished_at else '—' }}</td>
+                <td class="text-end">
+                  <a href="{{ url_for('admin.job_detail', job_id=job.id) }}" class="btn btn-outline-secondary btn-sm">Open</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div style="text-align:center;color:var(--muted);padding:2rem">No jobs yet.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card h-100">
+      <div class="card-header">Model Artifacts</div>
+      <div class="card-body">
+        {% if models %}
+          {% for m in models %}
+          <div class="flow-chip d-block mb-2 text-start" style="font-family:monospace">{{ m }}</div>
+          {% endfor %}
+        {% else %}
+          <div style="color:var(--muted);font-size:0.82rem">No model artifacts found in models/.</div>
+        {% endif %}
+        {% if last_train_at %}
+        <div style="color:var(--muted);font-size:0.78rem;margin-top:0.75rem">
+          Last trained: <span style="font-family:monospace">{{ last_train_at[:19] }}</span>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  function pollDetection() {
+    fetch('/api/detection/status')
+      .then(r => r.json())
+      .then(d => {
+        const el = document.getElementById('det-inline-state');
+        const txt = document.getElementById('det-inline-text');
+        if (!el || !txt) return;
+        const dot = el.querySelector('.det-dot');
+        dot.className = 'det-dot det-dot-' + d.status;
+        if (d.status === 'running') {
+          txt.textContent = 'running on ' + (d.interface || '?');
+          txt.style.color = 'var(--green)';
+        } else if (d.status === 'error') {
+          txt.textContent = 'error';
+          txt.style.color = 'var(--red)';
+        } else {
+          txt.textContent = 'stopped';
+          txt.style.color = 'var(--muted)';
+        }
+      })
+      .catch(() => {});
+  }
+  pollDetection();
+  setInterval(pollDetection, 5000);
+})();
+</script>
+{% endblock %}

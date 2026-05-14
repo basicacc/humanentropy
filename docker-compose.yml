@@ -1,0 +1,53 @@
+networks:
+  covert_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+
+services:
+  victim:
+    build: docker/victim
+    container_name: he_victim
+    networks:
+      covert_net:
+        ipv4_address: 10.10.0.20
+    cap_add: [NET_ADMIN, NET_RAW]
+    ports:
+      - "8080:8080"   # HTTP (DoH mock + header C2)
+      - "8081:8081"   # JSON API
+      - "8765:8765"   # WebSocket beacon
+      - "9001:9001"   # TCP service
+      - "9090:9090"   # Metrics
+      - "8125:8125/udp" # UDP stats sink
+
+  benign:
+    build: docker/benign
+    container_name: he_benign
+    networks:
+      covert_net:
+        ipv4_address: 10.10.0.2
+    depends_on:
+      - victim
+    environment:
+      - VICTIM_HOST=10.10.0.20
+      - DURATION=${BENIGN_DURATION:-330}
+
+  attacker:
+    build: docker/attacker
+    container_name: he_attacker
+    networks:
+      covert_net:
+        ipv4_address: 10.10.0.10
+    cap_add: [NET_ADMIN, NET_RAW]
+    depends_on:
+      - victim
+    environment:
+      - VICTIM_IP=10.10.0.20
+      - BEACON_INTERVAL=2.0
+      - DURATION=${DURATION:-300}
+      - CHANNEL_FILTER=${CHANNEL_FILTER:-all}
+      - MODE_FILTER=${MODE_FILTER:-all}
+    volumes:
+      - ./docker/attacker/run_channels.sh:/app/run_channels.sh:ro
+      - ./src/channels:/channels:ro

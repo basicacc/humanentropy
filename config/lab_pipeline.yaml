@@ -1,0 +1,60 @@
+# Lab pipeline config — NetFlow capture, no Kafka, posts to local dashboard
+capture:
+  mode: netflow
+  netflow_host: "0.0.0.0"
+  netflow_port: 2055
+
+transport:
+  mode: stdin   # pipeline reads directly from NetFlow receiver, no Kafka needed
+
+enrichment:
+  enabled: false   # skip GeoIP/ASN in lab (no data files required)
+  peer_count_backend: memory
+
+detection:
+  # NN (Layer 2) is disabled for NetFlow capture — NetFlow's fixed export cycle
+  # makes all traffic look periodic (cv≈0), causing the NN to score everything near 1.0.
+  # The NN needs packet-level sliding windows (libpcap/eBPF mode) to work correctly.
+  nn_threshold: 1.1           # effectively disables L2 (score never exceeds 1.0)
+  nn_model: "models/classifier.pt"
+  nn_scaler: "models/scaler.pkl"
+
+  # Layer 3 also disabled for same reason — softflowd's 60s expiry makes every
+  # destination appear maximally regular.
+  layer3_threshold: 1.1       # effectively disables L3
+
+  # Layer 4 is NetFlow-native: tracks real session counts and inter-session gaps.
+  layer4_interval: 60         # scan every 60s for faster lab results
+  layer4_lookback_hours: 1    # 1h lookback (shorter for lab)
+
+  dns_detector: true
+  segment_baseline: false
+  drift_ref: "models/drift_ref.json"
+  graph_analyzer: true
+  graph_window_hours: 1
+  tls_fingerprinting: false
+
+filtering:
+  filter_multicast: true
+  filtered_ports: [67, 68, 5355, 2055]   # 2055 = NetFlow sensor traffic
+
+integration:
+  dashboard_url: "http://localhost:5000"
+  ingest_token: "lab-token"
+  siem:
+    enabled: true
+    format: cef
+    syslog_host: "graylog"
+    syslog_port: 514
+    syslog_transport: udp
+    min_confidence: 0.5
+  webhook:
+    enabled: false
+
+storage:
+  alerts_db: "sqlite:////data/humanentropy.db"
+  session_db: "sqlite:////data/humanentropy.db"
+
+logging:
+  level: INFO
+  format: json
