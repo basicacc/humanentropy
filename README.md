@@ -1,7 +1,5 @@
 # humanentropy
 
-NOTE: I TAKE ALL CREDIT FOR THE PROJECT AND SOURCE CODE
-
 detect covert C2 channels on a live network without looking at packet contents. no signatures, no DPI, no protocol-specific rules. just timing, sizes, and destination patterns.
 
 most detection tools inspect payloads or match known signatures. encrypted C2 over DoH, HTTPS, WebSocket, or ICMP tunnels breaks all of that. this system doesn't care what protocol the attacker uses — it watches *how* they communicate, not *what* they say.
